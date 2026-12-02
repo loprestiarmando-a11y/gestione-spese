@@ -1,0 +1,1167 @@
+/* ==========================================================
+   GESTIONE SPESE - foglio di stile
+   ----------------------------------------------------------
+   Approccio "mobile first": le regole base sono pensate per
+   il telefono. In fondo c'è una sezione che adatta la pagina
+   agli schermi larghi (computer).
+   ========================================================== */
+
+
+/* ---------- 1. VARIABILI (colori e misure) ----------
+   Cambiando un valore qui, cambia in tutta l'app. */
+:root {
+  --colore-primario: #0f766e;      /* verde petrolio: pulsanti e accenti */
+  --colore-primario-chiaro: #ccfbf1;
+  --sfondo: #f4f6f8;               /* sfondo della pagina */
+  --superficie: #ffffff;           /* sfondo delle "schede" */
+  --testo: #1f2937;
+  --testo-secondario: #6b7280;
+  --bordo: #e5e7eb;
+  --pericolo: #b91c1c;             /* rosso: eliminazioni, avvisi */
+
+  --raggio: 14px;                  /* angoli arrotondati */
+  --altezza-nav: 64px;             /* altezza della barra in basso */
+
+  /* Spazi "sicuri" degli iPhone (tacca in alto, barra in basso) */
+  --spazio-alto: env(safe-area-inset-top, 0px);
+  --spazio-basso: env(safe-area-inset-bottom, 0px);
+}
+
+/* Tema scuro automatico se il telefono è impostato in modalità scura */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --colore-primario: #2dd4bf;
+    --colore-primario-chiaro: #134e4a;
+    --sfondo: #0b1220;
+    --superficie: #111827;
+    --testo: #f3f4f6;
+    --testo-secondario: #9ca3af;
+    --bordo: #1f2937;
+    --pericolo: #f87171;
+  }
+}
+
+
+/* ---------- 2. BASE ---------- */
+* {
+  box-sizing: border-box;   /* le misure includono bordi e spaziature */
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;          /* 16px evita lo zoom automatico dell'iPhone sui campi */
+  line-height: 1.4;
+  background: var(--sfondo);
+  color: var(--testo);
+  -webkit-tap-highlight-color: transparent; /* niente riquadro grigio al tocco */
+}
+
+
+/* ---------- 3. INTESTAZIONE ---------- */
+.intestazione {
+  position: sticky;         /* resta in alto quando si scorre */
+  top: 0;
+  z-index: 10;
+  padding: calc(var(--spazio-alto) + 12px) 16px 12px;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--bordo);
+}
+
+.intestazione h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+
+/* ---------- 4. CONTENUTO ---------- */
+.contenuto {
+  padding: 16px;
+  /* spazio in fondo per non finire sotto la barra di navigazione */
+  padding-bottom: calc(var(--altezza-nav) + var(--spazio-basso) + 24px);
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+/* "Scheda": un riquadro bianco con angoli arrotondati */
+.scheda {
+  background: var(--superficie);
+  border: 1px solid var(--bordo);
+  border-radius: var(--raggio);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.scheda h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  color: var(--testo-secondario);
+  font-weight: 600;
+}
+
+/* Testo grigio usato quando una sezione non ha ancora contenuti */
+.vuoto {
+  color: var(--testo-secondario);
+  text-align: center;
+  margin: 8px 0;
+}
+
+/* Etichetta "In arrivo nella tappa X" */
+.prossimamente {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--colore-primario-chiaro);
+  color: var(--colore-primario);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+
+/* ---------- 5. BARRA DI NAVIGAZIONE IN BASSO ---------- */
+.barra-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  height: calc(var(--altezza-nav) + var(--spazio-basso));
+  padding-bottom: var(--spazio-basso);
+  background: var(--superficie);
+  border-top: 1px solid var(--bordo);
+}
+
+.barra-nav a {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-decoration: none;
+  color: var(--testo-secondario);
+  font-size: 0.7rem;
+}
+
+.barra-nav .icona {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+/* La voce della schermata attuale viene evidenziata */
+.barra-nav a.attiva {
+  color: var(--colore-primario);
+  font-weight: 700;
+}
+
+/* Il pulsante "+" centrale: tondo, colorato e un po' sollevato */
+.barra-nav .pulsante-aggiungi {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  margin-top: -24px;
+  border-radius: 50%;
+  justify-content: center;
+  background: var(--colore-primario);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.barra-nav .pulsante-aggiungi .icona {
+  font-size: 1.8rem;
+}
+
+.barra-nav .pulsante-aggiungi.attiva {
+  color: #fff;
+  outline: 3px solid var(--colore-primario-chiaro);
+}
+
+
+/* ---------- 6. SCHERMI LARGHI (computer) ----------
+   Sopra i 900px di larghezza la barra diventa un menu laterale
+   a sinistra, più comodo con il mouse. */
+@media (min-width: 900px) {
+  body {
+    padding-left: 200px;
+  }
+
+  .barra-nav {
+    top: 0;
+    right: auto;
+    width: 200px;
+    height: 100vh;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 80px 12px 12px;
+    border-top: none;
+    border-right: 1px solid var(--bordo);
+  }
+
+  .barra-nav a {
+    flex: 0 0 auto;
+    width: 100%;
+    flex-direction: row;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 0.95rem;
+  }
+
+  .barra-nav a.attiva {
+    background: var(--colore-primario-chiaro);
+  }
+
+  /* Sul computer il "+" diventa un normale pulsante con scritta */
+  .barra-nav .pulsante-aggiungi {
+    order: -1;              /* lo mette in cima al menu */
+    width: 100%;
+    height: auto;
+    margin: 0 0 12px;
+    border-radius: 10px;
+    justify-content: flex-start;
+    box-shadow: none;
+  }
+
+  .barra-nav .pulsante-aggiungi::after {
+    content: "Nuova spesa";
+    font-weight: 600;
+  }
+
+  .barra-nav .pulsante-aggiungi .icona {
+    font-size: 1.35rem;
+  }
+
+  .contenuto {
+    padding-bottom: 32px;
+  }
+}
+
+
+/* ==========================================================
+   TAPPA 2 - moduli, pulsanti, elenchi
+   ========================================================== */
+
+/* ---------- 7. PULSANTI ---------- */
+.pulsante {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;              /* 44px: misura minima comoda per il dito */
+  padding: 10px 16px;
+  border: 1px solid var(--bordo);
+  border-radius: 12px;
+  background: var(--superficie);
+  color: var(--testo);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pulsante-principale {
+  width: 100%;
+  margin-bottom: 16px;
+  border: none;
+  background: var(--colore-primario);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .pulsante-principale { color: #042f2e; }
+}
+
+.pulsante-pericolo {
+  color: var(--pericolo);
+  border-color: var(--pericolo);
+}
+
+.pulsante:disabled,
+.pulsante-icona:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.riga-pulsanti {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.riga-pulsanti .pulsante {
+  flex: 1;
+}
+
+.riga-pulsanti.piccoli .pulsante {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  white-space: nowrap;           /* icona e scritta sulla stessa riga */
+}
+
+/* Pulsante piccolo con sola icona */
+.pulsante-icona {
+  min-width: 36px;
+  min-height: 36px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--testo);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+/* Pulsante che sembra un link */
+.pulsante-testo {
+  margin-top: 8px;
+  padding: 6px 0;
+  border: none;
+  background: none;
+  color: var(--colore-primario);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+
+/* ---------- 8. MODULO SPESA ---------- */
+.modulo fieldset {
+  min-width: 0;
+}
+
+.modulo legend {
+  padding: 0;
+  font-weight: 600;
+  color: var(--testo-secondario);
+}
+
+/* Campo generico: etichetta sopra, campo sotto */
+.campo {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.campo:last-child {
+  margin-bottom: 0;
+}
+
+.campo > span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+  color: var(--testo-secondario);
+}
+
+.modulo input,
+.modulo select,
+.modulo textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--bordo);
+  border-radius: 10px;
+  background: var(--sfondo);
+  color: var(--testo);
+  font: inherit;
+}
+
+.modulo input:focus,
+.modulo select:focus,
+.modulo textarea:focus {
+  outline: 2px solid var(--colore-primario);
+  outline-offset: 1px;
+}
+
+.due-colonne {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.due-colonne label {
+  font-size: 0.85rem;
+  color: var(--testo-secondario);
+}
+
+/* Importo: grande e ben visibile */
+.campo-importo label {
+  font-weight: 600;
+  color: var(--testo-secondario);
+}
+
+.importo-riga {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.modulo .importo-riga input {
+  border: none;
+  background: transparent;
+  font-size: 2rem;
+  font-weight: 700;
+  padding: 4px 0;
+}
+
+/* Griglia delle categorie: 3 per riga sul telefono */
+.griglia-categorie {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (min-width: 560px) {
+  .griglia-categorie { grid-template-columns: repeat(4, 1fr); }
+}
+
+.pulsante-categoria {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 72px;
+  padding: 8px 4px;
+  border: 2px solid var(--bordo);
+  border-radius: 12px;
+  background: var(--sfondo);
+  color: var(--testo);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+}
+
+.pulsante-categoria .icona {
+  font-size: 1.5rem;
+}
+
+/* Categoria selezionata */
+.pulsante-categoria[aria-pressed="true"] {
+  border-color: var(--colore-primario);
+  background: var(--colore-primario-chiaro);
+  font-weight: 700;
+}
+
+/* "Chips": pulsantini arrotondati per le sottocategorie */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chips:empty {
+  display: none;
+}
+
+.chip {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--bordo);
+  border-radius: 999px;
+  background: var(--sfondo);
+  color: var(--testo);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--colore-primario);
+  background: var(--colore-primario);
+  color: #fff;
+}
+
+/* Sezione apribile "Altri dettagli" */
+details > summary {
+  font-weight: 600;
+  color: var(--colore-primario);
+  cursor: pointer;
+}
+
+details[open] > summary {
+  margin-bottom: 14px;
+}
+
+.errore {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(220, 38, 38, 0.12);
+  color: var(--pericolo);
+  font-weight: 600;
+}
+
+
+/* ---------- 9. HOME ---------- */
+.totale-grande {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 800;
+}
+
+.sottotitolo {
+  margin: 0 0 12px;
+  color: var(--testo-secondario);
+  font-size: 0.9rem;
+}
+
+.barre-categorie {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.barre-categorie li {
+  margin-bottom: 10px;
+}
+
+.barre-categorie .riga {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+.barra {
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background: var(--sfondo);
+  overflow: hidden;
+}
+
+.barra > div {
+  height: 100%;
+  border-radius: 3px;
+}
+
+
+/* ---------- 10. ELENCO SPESE ---------- */
+.elenco-spese {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.elenco-spese li + li {
+  border-top: 1px solid var(--bordo);
+}
+
+.riga-spesa {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.riga-spesa .icona {
+  font-size: 1.5rem;
+}
+
+.riga-spesa .testi {
+  flex: 1;
+  min-width: 0;                  /* permette di accorciare i testi lunghi */
+  display: flex;
+  flex-direction: column;
+}
+
+.riga-spesa .titolo {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;       /* "…" se il testo è troppo lungo */
+}
+
+.riga-spesa .dettaglio {
+  font-size: 0.8rem;
+  color: var(--testo-secondario);
+}
+
+.riga-spesa .importo {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+
+/* ---------- 11. MENU "ALTRO" E CATEGORIE ---------- */
+.voce-menu {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.voce-menu h2 {
+  color: var(--testo);
+}
+
+.voce-menu p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--testo-secondario);
+}
+
+.link-indietro {
+  color: var(--colore-primario);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.riga-categoria {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.riga-categoria .nome {
+  flex: 1;
+}
+
+.icona-grande {
+  font-size: 1.6rem;
+}
+
+.elenco-sotto {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.elenco-sotto li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--bordo);
+}
+
+.elenco-sotto .nome {
+  flex: 1;
+}
+
+/* Elementi nascosti: mostrati sbiaditi */
+.nascosta > .riga-categoria,
+li.nascosta .nome {
+  opacity: 0.5;
+}
+
+small {
+  color: var(--testo-secondario);
+  font-weight: 400;
+}
+
+
+/* ---------- 12. MESSAGGIO A COMPARSA ---------- */
+.avviso {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--altezza-nav) + var(--spazio-basso) + 16px);
+  z-index: 30;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: #111827;
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  transition: opacity 0.5s;
+}
+
+.avviso.in-uscita {
+  opacity: 0;
+}
+
+@media (min-width: 900px) {
+  .avviso { bottom: 24px; margin-left: 100px; }
+}
+
+
+/* ==========================================================
+   TAPPE 3-10 - storico, allegati, backup, blocco, scadenze,
+   riepiloghi e lettura automatica
+   ========================================================== */
+
+/* ---------- 13. TESTI DI AIUTO E NOTE ---------- */
+.aiuto {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+  color: var(--testo-secondario);
+}
+
+.centrato {
+  text-align: center;
+}
+
+.nota-info {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--colore-primario-chiaro);
+}
+
+a.pulsante {
+  text-decoration: none;
+}
+
+.pulsante.piccolo {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 0.85rem;
+}
+
+/* Su/giù dei campi: confronti, aumenti e cali */
+.in-aumento { color: var(--pericolo); font-weight: 600; }
+.in-calo { color: #15803d; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .in-calo { color: #4ade80; } }
+
+
+/* ---------- 14. ALLEGATI E LETTURA AUTOMATICA ---------- */
+.riga-allegato {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.riga-allegato .icona { font-size: 1.6rem; }
+
+.riga-allegato .testi {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.riga-allegato .titolo {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.riga-allegato .dettaglio {
+  font-size: 0.8rem;
+  color: var(--testo-secondario);
+}
+
+.pulsante-lettura {
+  width: 100%;
+  margin-top: 12px;
+  border-color: var(--colore-primario);
+  color: var(--colore-primario);
+  font-weight: 700;
+}
+
+/* Campo compilato dalla lettura automatica: da controllare */
+.modulo .compilato-auto {
+  background: rgba(250, 204, 21, 0.18);
+  outline: 2px dashed #ca8a04;
+}
+
+/* Finestra sopra l'app (foto, avanzamento lettura) */
+.finestra-sfondo {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.finestra {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow: auto;
+  padding: 20px;
+  border-radius: var(--raggio);
+  background: var(--superficie);
+}
+
+.finestra-chiudi {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: var(--sfondo);
+  color: var(--testo);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.finestra-titolo {
+  margin: 0 40px 12px 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.anteprima-grande {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  border-radius: 8px;
+}
+
+progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--colore-primario);
+}
+
+
+/* ---------- 15. STORICO ---------- */
+.filtri input[type="search"],
+.filtri select,
+.filtri input[type="date"] {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--bordo);
+  border-radius: 10px;
+  background: var(--sfondo);
+  color: var(--testo);
+  font: inherit;
+}
+
+.filtri .due-colonne label {
+  font-size: 0.85rem;
+  color: var(--testo-secondario);
+}
+
+.riepilogo-filtri {
+  margin: 0 4px 12px;
+  color: var(--testo-secondario);
+}
+
+.intestazione-mese {
+  display: flex;
+  justify-content: space-between;
+}
+
+
+/* ---------- 16. HOME: BACKUP E SCADENZE ---------- */
+.avviso-backup {
+  display: block;
+  border-color: #ca8a04;
+  background: rgba(250, 204, 21, 0.12);
+  color: inherit;
+  text-decoration: none;
+}
+
+.avviso-backup span {
+  font-size: 0.85rem;
+  color: var(--testo-secondario);
+}
+
+.elenco-scadenze {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.elenco-scadenze li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.elenco-scadenze li + li {
+  border-top: 1px solid var(--bordo);
+}
+
+.elenco-scadenze .icona { font-size: 1.4rem; }
+
+.elenco-scadenze .testi {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.elenco-scadenze .titolo { font-weight: 600; }
+
+.elenco-scadenze .dettaglio {
+  font-size: 0.8rem;
+  color: var(--testo-secondario);
+}
+
+.elenco-scadenze .in-ritardo .dettaglio {
+  color: var(--pericolo);
+  font-weight: 600;
+}
+
+.azioni-scadenza {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.azioni-scadenza .pulsante-testo {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--testo-secondario);
+}
+
+
+/* ---------- 17. MODULO RICORRENZA ---------- */
+.scelta-tipo {
+  margin: 0 0 14px;
+  padding: 0;
+  border: none;
+}
+
+.scelta-tipo legend {
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+  color: var(--testo-secondario);
+  font-weight: 400;
+}
+
+.scelta-tipo label,
+.campo-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+}
+
+.modulo .scelta-tipo input,
+.modulo .campo-check input {
+  width: 20px;
+  min-height: 20px;
+  margin-top: 2px;
+  flex: 0 0 auto;
+  accent-color: var(--colore-primario);
+}
+
+.zona-pericolo {
+  border-color: var(--pericolo);
+}
+
+
+/* ---------- 18. RIEPILOGHI ---------- */
+.linguette {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bordo);
+}
+
+.linguette button {
+  flex: 1;
+  min-height: 40px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--testo);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.linguette button[aria-pressed="true"] {
+  background: var(--superficie);
+  color: var(--colore-primario);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.navigazione-periodo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  font-size: 1.1rem;
+}
+
+.navigazione-periodo .pulsante-icona {
+  font-size: 1.6rem;
+  width: 44px;
+  height: 44px;
+}
+
+.confronto {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bordo);
+  font-size: 0.9rem;
+}
+
+.confronto .etichetta {
+  grid-column: 1 / -1;
+  color: var(--testo-secondario);
+}
+
+.variazione {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tabella {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.tabella th {
+  text-align: left;
+  color: var(--testo-secondario);
+  font-weight: 600;
+}
+
+.tabella th,
+.tabella td {
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--bordo);
+  vertical-align: top;
+}
+
+.tabella td:not(:first-child),
+.tabella th:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tabella .variazione {
+  font-size: 0.75rem;
+}
+
+.pallino {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+
+/* Grafici SVG */
+.grafico {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.grafico.ciambella {
+  max-width: 220px;
+  margin: 0 auto;
+}
+
+.linea-griglia {
+  stroke: var(--bordo);
+  stroke-width: 1;
+}
+
+.testo-asse {
+  fill: var(--testo-secondario);
+  font-size: 11px;
+}
+
+.totale-ciambella {
+  fill: var(--testo);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.serie-attuale { fill: var(--colore-primario); background: var(--colore-primario); }
+.serie-precedente { fill: var(--testo-secondario); opacity: 0.45; background: var(--testo-secondario); }
+
+.legenda {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: var(--testo-secondario);
+}
+
+.legenda i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+}
+
+
+/* ---------- 19. SCHERMATA DI BLOCCO ---------- */
+.schermata-blocco {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--sfondo);
+}
+
+.riquadro-blocco {
+  width: 100%;
+  max-width: 320px;
+  text-align: center;
+}
+
+.riquadro-blocco .lucchetto { font-size: 3rem; }
+
+.riquadro-blocco h1 {
+  margin: 8px 0 24px;
+  font-size: 1.3rem;
+}
+
+.riquadro-blocco label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--testo-secondario);
+}
+
+.riquadro-blocco input {
+  width: 100%;
+  min-height: 52px;
+  margin-bottom: 12px;
+  border: 1px solid var(--bordo);
+  border-radius: 12px;
+  background: var(--superficie);
+  color: var(--testo);
+  font-size: 1.6rem;
+  letter-spacing: 0.5em;
+  text-align: center;
+}
+
+/* Mentre è bloccata, l'app sotto non si può scorrere */
+body.bloccata {
+  overflow: hidden;
+}
+
+/* In sottofondo (anteprima app aperte) i dati vengono sfocati */
+body.oscurata .contenuto {
+  filter: blur(16px);
+}

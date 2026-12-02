@@ -1,0 +1,220 @@
+/* ==========================================================
+   SERVIZIO BACKUP - esportazione e importazione dei dati
+   ----------------------------------------------------------
+   Tre formati:
+   - JSON completo: TUTTO (spese, categorie, ricorrenze,
+     impostazioni e allegati). È il vero backup: si reimporta.
+   - JSON leggero: come sopra ma senza foto e PDF (più piccolo).
+   - CSV: solo l'elenco delle spese, da aprire con Excel.
+     Non si reimporta: serve per consultare o fare calcoli.
+
+   Sull'iPhone il file viene "condiviso": scegli "Salva su File"
+   e poi la cartella di iCloud Drive. Sul computer viene
+   scaricato nella cartella Download.
+   ========================================================== */
+
+import {
+  ARCHIVI, leggiTutti, sostituisciTutto, salvaImpostazione, leggiImpostazione,
+} from '../db.js';
+import { mappaCategorie, nomeSottocategoria } from './categorie.js';
+import { oggi, centesimiInTesto, giorniTra } from '../utils.js';
+
+const NOME_APP = 'gestione-spese';
+const VERSIONE_BACKUP = 1;
+
+// Ogni quanti giorni l'app ti ricorda di fare il backup
+export const GIORNI_PROMEMORIA_BACKUP = 30;
+
+
+/* ---------- Conversioni per gli allegati ----------
+   Il JSON contiene solo testo: le foto/PDF vanno trasformati
+   in testo (formato "base64") e poi riconvertiti all'import. */
+
+function blobInTesto(blob) {
+  return new Promise((risolvi, rifiuta) => {
+    const lettore = new FileReader();
+    lettore.onload = () => risolvi(lettore.result); // "data:image/jpeg;base64,...."
+    lettore.onerror = () => rifiuta(lettore.error);
+    lettore.readAsDataURL(blob);
+  });
+}
+
+async function testoInBlob(testo) {
+  const risposta = await fetch(testo);
+  return risposta.blob();
+}
+
+
+/* ---------- Consegna del file all'utente ---------- */
+
+/** Vero sui dispositivi touch (telefono, tablet). */
+function eDispositivoTouch() {
+  return window.matchMedia('(pointer: coarse)').matches;
+}
+
+/**
+ * Sul telefono apre il menu "Condividi" (→ Salva su File → iCloud).
+ * Sul computer scarica il file.
+ */
+export async function consegnaFile(contenuto, nomeFile, tipo) {
+  const file = new File([contenuto], nomeFile, { type: tipo });
+
+  if (eDispositivoTouch() && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: nomeFile });
+      return true;
+    } catch (errore) {
+      if (errore.name === 'AbortError') return false; // l'utente ha chiuso il menu
+      // altri errori: proviamo con lo scaricamento classico
+    }
+  }
+
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = nomeFile;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return true;
+}
+
+
+/* ---------- Esportazione JSON ---------- */
+
+/**
+ * Crea il backup completo.
+ * @param {boolean} conAllegati  false = senza foto e PDF
+ */
+export async function esportaJSON(conAllegati = true) {
+  const dati = {};
+  for (const nome of ARCHIVI) {
+    dati[nome] = await leggiTutti(nome);
+  }
+
+  if (conAllegati) {
+    dati.allegati = await Promise.all(dati.allegati.map(async (a) => ({
+      ...a, blob: await blobInTesto(a.blob),
+    })));
+  } else {
+    dati.allegati = [];
+  }
+
+  const backup = {
+    app: NOME_APP,
+    versione: VERSIONE_BACKUP,
+    esportatoIl: new Date().toISOString(),
+    conAllegati,
+    dati,
+  };
+
+  const nomeFile = `backup-spese-${oggi()}${conAllegati ? '' : '-senza-allegati'}.json`;
+  const consegnato = await consegnaFile(JSON.stringify(backup), nomeFile, 'application/json');
+  if (consegnato) await salvaImpostazione('ultimo-backup', oggi());
+  return consegnato;
+}
+
+
+/* ---------- Importazione JSON ---------- */
+
+/**
+ * Legge un file di backup e restituisce un riepilogo, SENZA
+ * ancora toccare i dati: prima chiediamo conferma all'utente.
+ */
+export async function leggiFileBackup(file) {
+  let backup;
+  try {
+    backup = JSON.parse(await file.text());
+  } catch {
+    throw new Error('Il file non è un backup valido (non è un JSON leggibile).');
+  }
+  if (backup.app !== NOME_APP || !backup.dati) {
+    throw new Error('Questo file non è un backup di Gestione Spese.');
+  }
+  if (backup.versione > VERSIONE_BACKUP) {
+    throw new Error('Il backup è stato creato da una versione più recente dell\'app.');
+  }
+  return {
+    backup,
+    riepilogo: {
+      data: backup.esportatoIl,
+      spese: backup.dati.spese?.length || 0,
+      allegati: backup.dati.allegati?.length || 0,
+      ricorrenze: backup.dati.ricorrenze?.length || 0,
+    },
+  };
+}
+
+/**
+ * Sostituisce tutti i dati attuali con quelli del backup.
+ * Se il backup è "senza allegati", gli allegati attuali vengono
+ * mantenuti (altrimenti si perderebbero foto e PDF).
+ */
+export async function ripristinaBackup(backup) {
+  const dati = { ...backup.dati };
+
+  if (backup.conAllegati === false) {
+    dati.allegati = await leggiTutti('allegati');
+  } else {
+    dati.allegati = await Promise.all((dati.allegati || []).map(async (a) => ({
+      ...a, blob: await testoInBlob(a.blob),
+    })));
+  }
+
+  await sostituisciTutto(dati);
+
+  // Il backup appena ripristinato conta come "ultimo backup"
+  await salvaImpostazione('ultimo-backup', backup.esportatoIl.slice(0, 10));
+}
+
+
+/* ---------- Esportazione CSV (per Excel) ---------- */
+
+/**
+ * Racchiude un valore tra virgolette se serve.
+ * Excel italiano usa il punto e virgola come separatore.
+ */
+function cellaCSV(valore) {
+  const testo = String(valore ?? '');
+  return /[";\n\r]/.test(testo) ? `"${testo.replace(/"/g, '""')}"` : testo;
+}
+
+export async function esportaCSV() {
+  const categorie = await mappaCategorie();
+  const spese = (await leggiTutti('spese')).sort((a, b) => (a.data < b.data ? -1 : 1));
+
+  const intestazione = ['Data', 'Importo', 'Categoria', 'Sottocategoria', 'Descrizione',
+    'Fornitore', 'Metodo di pagamento', 'Periodo dal', 'Periodo al', 'Note', 'Allegato'];
+
+  const righe = spese.map((s) => {
+    const categoria = categorie.get(s.categoriaId);
+    return [
+      s.data.split('-').reverse().join('/'),   // 2026-12-02 → 02/12/2026
+      centesimiInTesto(s.importo),             // 12,50 (virgola: Excel la capisce)
+      categoria?.nome || '',
+      nomeSottocategoria(categoria, s.sottocategoriaId),
+      s.descrizione, s.fornitore, s.metodo,
+      s.periodoDal ? s.periodoDal.split('-').reverse().join('/') : '',
+      s.periodoAl ? s.periodoAl.split('-').reverse().join('/') : '',
+      s.note,
+      s.allegatoId ? 'sì' : '',
+    ].map(cellaCSV).join(';');
+  });
+
+  // "﻿" all'inizio dice a Excel che il file è in UTF-8 (accenti corretti)
+  const contenuto = `﻿${[intestazione.join(';'), ...righe].join('\r\n')}`;
+  return consegnaFile(contenuto, `spese-${oggi()}.csv`, 'text/csv');
+}
+
+
+/* ---------- Promemoria ---------- */
+
+/**
+ * Quanti giorni sono passati dall'ultimo backup.
+ * null = mai fatto.
+ */
+export async function giorniDallUltimoBackup() {
+  const ultimo = await leggiImpostazione('ultimo-backup');
+  return ultimo ? giorniTra(ultimo, oggi()) : null;
+}

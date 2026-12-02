@@ -1,0 +1,80 @@
+# Gestione Spese
+
+App personale per registrare le spese di casa, installabile su iPhone (PWA).
+**Tutti i dati restano sul dispositivo**: nessun server, nessun cloud, nessun costo.
+
+## Come aprire l'app sul PC
+
+L'app va aperta tramite un piccolo "server locale" (non con doppio clic su
+`index.html`, perché il browser blocca i file JavaScript divisi in moduli).
+
+1. Apri PowerShell nella cartella del progetto.
+2. Lancia:
+
+   ```powershell
+   python -m http.server 8020
+   ```
+
+3. Apri il browser all'indirizzo **http://localhost:8020**
+4. Per spegnere il server: torna in PowerShell e premi `Ctrl + C`.
+
+## Cosa sa fare
+
+| Funzione | Dove |
+|---|---|
+| Inserire, modificare, duplicare, eliminare spese | ＋ e tocco su una spesa |
+| Allegare foto o PDF, e farne leggere i dati | ＋ → "Scontrino o documento" → "✨ Leggi i dati" |
+| Storico con ricerca e filtri | Storico |
+| Totali, grafici e confronti (mese, anno, andamento) | Riepiloghi |
+| Spese ricorrenti (automatiche o promemoria) | Altro → Spese ricorrenti |
+| Avvisi nel Calendario dell'iPhone (file .ics) | Altro → Spese ricorrenti → Esporta nel Calendario |
+| Categorie e sottocategorie modificabili | Altro → Categorie |
+| Backup JSON, ripristino, CSV per Excel | Altro → Backup |
+| Codice di blocco (PIN) | Altro → Codice di blocco |
+
+## Struttura dei file
+
+| File / cartella | A cosa serve |
+|---|---|
+| `index.html` | L'unica pagina dell'app |
+| `manifest.webmanifest` | Nome e icone per l'installazione su iPhone |
+| `sw.js` | Service worker: fa funzionare l'app offline |
+| `css/style.css` | Aspetto grafico (prima il telefono, poi il PC; tema chiaro/scuro) |
+| `icons/` | Icone dell'app |
+| `lib/` | Librerie esterne, **da non modificare**: pdf.js (lettura PDF) e Tesseract.js (OCR) |
+| `js/app.js` | Avvio, sblocco, spese automatiche, navigazione tra le schermate |
+| `js/db.js` | Il database (IndexedDB): tutte le letture e i salvataggi |
+| `js/dati-iniziali.js` | Categorie di partenza e metodi di pagamento |
+| `js/utils.js` | Funzioni comuni: importi, date, messaggi |
+| `js/componenti.js` | Pezzi di interfaccia riusati (riga spesa, finestra) |
+| `js/schermate/` | Un file per ogni schermata |
+| `js/servizi/` | La "logica": allegati, backup, blocco, ricorrenze, calendario, grafici, lettura |
+| `js/servizi/analisi-testo.js` | Le regole che trovano importo, data, fornitore nei documenti. **Qui aggiungi i tuoi fornitori** (elenco `FORNITORI_NOTI`) |
+
+## Dove sono i dati
+
+Nel database del browser (IndexedDB), **solo su quel dispositivo**.
+Ogni browser ha il suo: le spese del PC non si vedono sull'iPhone e viceversa.
+Per passarle: Backup su un dispositivo → Ripristina sull'altro.
+
+- Gli importi sono salvati in centesimi (12,50 € → 1250).
+- Le foto vengono ridotte (lato max 1600 px, JPEG) prima di salvarle.
+- Il PIN non è salvato: solo una sua impronta (PBKDF2).
+
+## Librerie usate (gratuite, open source)
+
+- [pdf.js](https://mozilla.github.io/pdf.js/) 3.11.174 – Mozilla, licenza Apache 2.0
+- [Tesseract.js](https://tesseract.projectnaptha.com/) 5.1.1 + lingua italiana – licenza Apache 2.0
+
+## Stato delle tappe
+
+- [x] Tappa 1 – Scheletro e navigazione
+- [x] Tappa 2 – Categorie + nuova spesa
+- [x] Tappa 3 – Storico completo (ricerca, filtri, duplica, allegati)
+- [x] Tappa 4 – Backup ed esportazione
+- [ ] Tappa 5 – Online e installazione su iPhone (PWA pronta, **manca la pubblicazione**)
+- [x] Tappa 6 – Codice di blocco
+- [x] Tappa 7 – Ricorrenti, scadenze e calendario
+- [x] Tappa 8 – Riepiloghi e confronti
+- [x] Tappa 9 – Lettura dei PDF
+- [x] Tappa 10 – OCR degli scontrini

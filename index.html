@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<!--
+  GESTIONE SPESE - pagina principale
+  ------------------------------------------------------------
+  Questa è l'unica pagina HTML dell'app ("single page app").
+  Le varie schermate (Home, Storico, ecc.) non sono pagine separate:
+  vengono "disegnate" dentro il riquadro <main id="contenuto">
+  dal file js/app.js, a seconda del pulsante premuto in basso.
+-->
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+
+  <!-- Adatta la pagina alla larghezza del telefono.
+       viewport-fit=cover serve sugli iPhone con la "tacca" -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+  <title>Gestione Spese</title>
+
+  <!-- Colore della barra del browser sul telefono -->
+  <meta name="theme-color" content="#0f766e">
+
+  <!-- INSTALLAZIONE COME APP (PWA) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icona-192.png">
+  <!-- Per iPhone: icona nella schermata Home, schermo intero, nome sotto l'icona -->
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Spese">
+
+  <!-- Foglio di stile: tutto l'aspetto grafico è qui -->
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- INTESTAZIONE: mostra il titolo della schermata attuale -->
+  <header class="intestazione">
+    <h1 id="titolo-schermata">Gestione Spese</h1>
+  </header>
+
+  <!-- CONTENUTO: qui dentro app.js disegna la schermata scelta -->
+  <main id="contenuto" class="contenuto">
+    <p class="vuoto">Caricamento…</p>
+  </main>
+
+  <!-- BARRA DI NAVIGAZIONE in basso (come nelle app del telefono).
+       Ogni link porta a un indirizzo "#/nome" che app.js riconosce. -->
+  <nav class="barra-nav" aria-label="Navigazione principale">
+    <a href="#/home" data-schermata="home">
+      <span class="icona" aria-hidden="true">🏠</span>
+      <span class="etichetta">Home</span>
+    </a>
+    <a href="#/storico" data-schermata="storico">
+      <span class="icona" aria-hidden="true">📋</span>
+      <span class="etichetta">Storico</span>
+    </a>
+    <!-- Il pulsante centrale "+" è più grande: è l'azione più usata -->
+    <a href="#/nuova" data-schermata="nuova" class="pulsante-aggiungi" aria-label="Nuova spesa">
+      <span class="icona" aria-hidden="true">＋</span>
+    </a>
+    <a href="#/riepiloghi" data-schermata="riepiloghi">
+      <span class="icona" aria-hidden="true">📊</span>
+      <span class="etichetta">Riepiloghi</span>
+    </a>
+    <a href="#/altro" data-schermata="altro">
+      <span class="icona" aria-hidden="true">⚙️</span>
+      <span class="etichetta">Altro</span>
+    </a>
+  </nav>
+
+  <!-- Avvio dell'app. type="module" permette di dividere il codice
+       in più file che si "importano" a vicenda. -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

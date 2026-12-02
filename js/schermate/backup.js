@@ -1,0 +1,133 @@
+/* ==========================================================
+   SCHERMATA: BACKUP ED ESPORTAZIONE   (Altro → Backup)
+   ----------------------------------------------------------
+   - Salva backup (JSON, con o senza allegati)
+   - Ripristina da un backup
+   - Esporta per Excel (CSV)
+   - Cancella tutti i dati (zona pericolosa)
+   ========================================================== */
+
+import { leggiTutti, sostituisciTutto, leggiImpostazione } from '../db.js';
+import {
+  esportaJSON, esportaCSV, leggiFileBackup, ripristinaBackup,
+} from '../servizi/backup.js';
+import { formattaDimensione } from '../servizi/allegati.js';
+import { formattaData, mostraAvviso } from '../utils.js';
+
+export const titolo = 'Backup ed esportazione';
+export const sezione = 'altro';
+
+
+export async function disegna(contenitore) {
+  const spese = await leggiTutti('spese');
+  const allegati = await leggiTutti('allegati');
+  const ultimo = await leggiImpostazione('ultimo-backup');
+  const pesoAllegati = allegati.reduce((t, a) => t + (a.dimensione || 0), 0);
+
+  contenitore.innerHTML = `
+    <p><a href="#/altro" class="link-indietro">‹ Altro</a></p>
+
+    <section class="scheda">
+      <h2>💾 Backup</h2>
+      <p>Ultimo backup: <strong>${ultimo ? formattaData(ultimo) : 'mai'}</strong></p>
+      <p class="aiuto">${spese.length} spese · ${allegati.length} allegati (${formattaDimensione(pesoAllegati)})</p>
+      <button type="button" class="pulsante pulsante-principale" data-azione="backup">
+        Salva backup completo
+      </button>
+      <button type="button" class="pulsante" data-azione="backup-leggero" style="width:100%">
+        Salva backup senza allegati (più leggero)
+      </button>
+      <p class="aiuto">Su iPhone: nel menu che si apre scegli <strong>Salva su File</strong>
+        → <strong>iCloud Drive</strong>. Sul PC il file finisce in <em>Download</em>.</p>
+    </section>
+
+    <section class="scheda">
+      <h2>📥 Ripristina da backup</h2>
+      <p class="aiuto">Serve anche per <strong>passare i dati dall'iPhone al PC</strong> (e viceversa):
+        fai il backup su un dispositivo e ripristinalo sull'altro.</p>
+      <button type="button" class="pulsante" data-azione="ripristina" style="width:100%">
+        Scegli file di backup…
+      </button>
+      <input type="file" id="file-backup" accept="application/json,.json" hidden>
+    </section>
+
+    <section class="scheda">
+      <h2>📊 Esporta per Excel</h2>
+      <p class="aiuto">File CSV con tutte le spese. Si apre con Excel o Numbers.
+        Non contiene gli allegati e non si reimporta: per quello usa il backup.</p>
+      <button type="button" class="pulsante" data-azione="csv" style="width:100%">
+        Esporta CSV
+      </button>
+    </section>
+
+    <section class="scheda zona-pericolo">
+      <h2>⚠️ Cancella tutti i dati</h2>
+      <p class="aiuto">Elimina spese, allegati, ricorrenze, categorie e codice di blocco
+        da questo dispositivo. Fai prima un backup!</p>
+      <button type="button" class="pulsante pulsante-pericolo" data-azione="cancella" style="width:100%">
+        Cancella tutto
+      </button>
+    </section>
+  `;
+
+  const inputFile = contenitore.querySelector('#file-backup');
+
+  contenitore.onclick = async (evento) => {
+    const pulsante = evento.target.closest('[data-azione]');
+    if (!pulsante) return;
+    const azione = pulsante.dataset.azione;
+
+    try {
+      pulsante.disabled = true;
+      if (azione === 'backup' || azione === 'backup-leggero') {
+        const fatto = await esportaJSON(azione === 'backup');
+        if (fatto) {
+          mostraAvviso('Backup creato ✓');
+          await disegna(contenitore); // aggiorna la data dell'ultimo backup
+        }
+      }
+      if (azione === 'csv') await esportaCSV();
+      if (azione === 'ripristina') inputFile.click();
+      if (azione === 'cancella') await cancellaTutto();
+    } catch (errore) {
+      console.error(errore);
+      alert(`Operazione non riuscita: ${errore.message}`);
+    } finally {
+      pulsante.disabled = false;
+    }
+  };
+
+  inputFile.addEventListener('change', async () => {
+    const file = inputFile.files[0];
+    inputFile.value = '';
+    if (!file) return;
+    try {
+      const { backup, riepilogo } = await leggiFileBackup(file);
+      const conferma = confirm(
+        `Backup del ${new Date(riepilogo.data).toLocaleString('it-IT')}\n`
+        + `${riepilogo.spese} spese, ${riepilogo.allegati} allegati, ${riepilogo.ricorrenze} ricorrenze.\n\n`
+        + 'ATTENZIONE: i dati attuali di questo dispositivo verranno SOSTITUITI. Continuare?',
+      );
+      if (!conferma) return;
+      await ripristinaBackup(backup);
+      mostraAvviso('Backup ripristinato ✓');
+      location.hash = '#/home';
+      location.reload(); // ricarica per applicare anche il codice di blocco
+    } catch (errore) {
+      console.error(errore);
+      alert(errore.message);
+    }
+  });
+}
+
+async function cancellaTutto() {
+  if (!confirm('Eliminare DEFINITIVAMENTE tutti i dati di questo dispositivo?')) return;
+  const parola = prompt('Per confermare scrivi CANCELLA');
+  if (parola !== 'CANCELLA') {
+    mostraAvviso('Cancellazione annullata');
+    return;
+  }
+  await sostituisciTutto({});
+  location.hash = '#/home';
+  location.reload(); // al riavvio vengono ricreate le categorie di partenza
+}

@@ -1,0 +1,14 @@
+# File da NON pubblicare su GitHub
+
+# Impostazioni locali di Claude Code
+.claude/
+
+# File di sistema
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Eventuali backup o esportazioni salvati per sbaglio nella cartella
+backup-spese-*.json
+spese-*.csv
+scadenze-spese-*.ics
