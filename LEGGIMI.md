@@ -18,6 +18,26 @@ L'app va aperta tramite un piccolo "server locale" (non con doppio clic su
 3. Apri il browser all'indirizzo **http://localhost:8020**
 4. Per spegnere il server: torna in PowerShell e premi `Ctrl + C`.
 
+## Indirizzo dell'app
+
+**https://loprestiarmando-a11y.github.io/gestione-spese/**
+
+Su iPhone: aprilo in **Safari** → Condividi → **Aggiungi alla schermata Home**.
+Online c'è solo il codice (repository pubblico): i dati restano sui tuoi dispositivi.
+
+## Pubblicare una modifica
+
+Dalla cartella del progetto, in PowerShell:
+
+```powershell
+git add -A
+git commit -m "Descrizione della modifica"
+git push
+```
+
+Dopo 1-2 minuti il sito è aggiornato. L'app sul telefono prende la nuova
+versione alla prima apertura con internet (a volte serve chiuderla e riaprirla).
+
 ## Cosa sa fare
 
 | Funzione | Dove |
@@ -72,7 +92,7 @@ Per passarle: Backup su un dispositivo → Ripristina sull'altro.
 - [x] Tappa 2 – Categorie + nuova spesa
 - [x] Tappa 3 – Storico completo (ricerca, filtri, duplica, allegati)
 - [x] Tappa 4 – Backup ed esportazione
-- [ ] Tappa 5 – Online e installazione su iPhone (PWA pronta, **manca la pubblicazione**)
+- [x] Tappa 5 – Online e installazione su iPhone
 - [x] Tappa 6 – Codice di blocco
 - [x] Tappa 7 – Ricorrenti, scadenze e calendario
 - [x] Tappa 8 – Riepiloghi e confronti
