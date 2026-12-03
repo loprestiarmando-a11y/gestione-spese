@@ -43,6 +43,9 @@ versione alla prima apertura con internet (a volte serve chiuderla e riaprirla).
 | Funzione | Dove |
 |---|---|
 | Inserire, modificare, duplicare, eliminare spese | ＋ e tocco su una spesa |
+| Entrate (stipendio, bonus…) e investimenti (es. PAC 200 €/mese) | ＋ → linguette Spesa / Entrata / Investimento |
+| Bilancio del mese: entrate − spese − investito = rimasto | Home e Riepiloghi |
+| Confronti dello stipendio tra mesi e anni | Riepiloghi → Anno / Andamento |
 | Allegare foto o PDF, e farne leggere i dati | ＋ → "Scontrino o documento" → "✨ Leggi i dati" |
 | Storico con ricerca e filtri | Storico |
 | Totali, grafici e confronti (mese, anno, andamento) | Riepiloghi |

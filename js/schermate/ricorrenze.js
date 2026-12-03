@@ -51,7 +51,7 @@ export async function disegna(contenitore) {
         </ul>
       </section>` : `
       <div class="scheda"><p class="vuoto">Nessuna spesa ricorrente.<br>
-        Aggiungi il mutuo, le bollette, il bollo…</p></div>`}
+        Aggiungi il mutuo, le bollette, il bollo, lo stipendio, l'investimento mensile…</p></div>`}
 
     <section class="scheda">
       <h2>📅 Avvisi nel Calendario dell'iPhone</h2>

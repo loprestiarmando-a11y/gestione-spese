@@ -85,6 +85,7 @@ const FORNITORI_NOTI = [
  * la sottocategoria (es. Hera può essere luce o acqua).
  */
 const PAROLE_CHIAVE = [
+  [/busta paga|cedolino|retribuzione|netto in busta|netto a pagare|prospetto paga/i, 'stipendio', null],
   [/servizio idrico|acquedotto|\bacqua\b|depurazione|fognatura/i, 'bollette', 'acqua'],
   [/energia elettrica|\bkwh\b|fornitura (di )?luce|\bpod\b/i, 'bollette', 'luce'],
   [/\btari\b|tassa rifiuti|igiene urbana|rifiuti/i, 'bollette', 'rifiuti'],
@@ -107,6 +108,7 @@ const PAROLE_CHIAVE = [
 
 /** Parole che indicano l'importo da pagare, dalla più affidabile. */
 const PAROLE_IMPORTO = [
+  /netto\s+(in\s+busta|a\s+pagare|del\s+mese|da\s+corrispondere)/i,
   /totale\s+da\s+pagare/i,
   /importo\s+da\s+pagare/i,
   /totale\s+(bolletta|fattura|documento|complessivo)/i,
@@ -327,9 +329,9 @@ export function analizzaTesto(testo, { eScontrino = false, categorie = [], spese
 
   // Una descrizione breve: "Bolletta luce", oppure il nome del negozio
   const nomeSotto = categoria?.sottocategorie.find((s) => s.id === sottocategoriaId)?.nome;
-  const descrizione = categoriaId === 'bollette' && nomeSotto
-    ? `Bolletta ${nomeSotto.toLowerCase()}`
-    : daFornitore.fornitore || '';
+  let descrizione = daFornitore.fornitore || '';
+  if (categoriaId === 'bollette' && nomeSotto) descrizione = `Bolletta ${nomeSotto.toLowerCase()}`;
+  if (categoriaId === 'stipendio') descrizione = 'Stipendio';
 
   return {
     importo,

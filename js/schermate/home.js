@@ -3,8 +3,10 @@
    ----------------------------------------------------------
    Il "cruscotto" che vedi appena apri l'app:
    - promemoria del backup (se è passato troppo tempo);
+   - il bilancio del mese: entrate − spese − investito = rimasto;
    - quanto hai speso questo mese, diviso per categoria,
-     e il confronto con il mese scorso;
+     e il confronto con il mese scorso (solo le spese:
+     entrate e investimenti sono a parte);
    - le scadenze in arrivo o già passate, con i pulsanti
      "Registra" e "Salta";
    - le ultime 5 spese inserite.
@@ -15,6 +17,7 @@ import { mappaCategorie } from '../servizi/categorie.js';
 import { prossimeScadenze, descriviGiorni, segnaComePagata } from '../servizi/ricorrenze.js';
 import { giorniDallUltimoBackup, GIORNI_PROMEMORIA_BACKUP } from '../servizi/backup.js';
 import { rigaSpesa } from '../componenti.js';
+import { bilancio, diTipo, totale as somma } from '../servizi/bilancio.js';
 import {
   formattaEuro, formattaData, limitiDelMese, nomeMese, proteggi, mostraAvviso,
 } from '../utils.js';
@@ -27,20 +30,22 @@ export async function disegna(contenitore) {
   const categorie = await mappaCategorie();
   const adesso = new Date();
   const { dal, al } = limitiDelMese(adesso);
-  const speseDelMese = await speseTraDate(dal, al);
+  const movimentiDelMese = await speseTraDate(dal, al);
+  const speseDelMese = diTipo(movimentiDelMese, 'spesa');
+  const conti = bilancio(movimentiDelMese);
   const ultime = await ultimeSpese(5);
   const scadenze = await prossimeScadenze(30);
   const giorniBackup = await giorniDallUltimoBackup();
   const totaleSpese = (await leggiTutti('spese')).length;
 
-  const totale = speseDelMese.reduce((somma, s) => somma + s.importo, 0);
+  const totale = somma(speseDelMese);
 
   // Confronto con lo STESSO PERIODO del mese scorso (dal 1° allo stesso giorno),
   // così a metà mese il confronto è "alla pari"
   const meseScorso = limitiDelMese(new Date(adesso.getFullYear(), adesso.getMonth() - 1, 1));
   const giornoOggi = String(Math.min(adesso.getDate(), Number(meseScorso.al.slice(8)))).padStart(2, '0');
   const speseMeseScorso = await speseTraDate(meseScorso.dal, `${meseScorso.al.slice(0, 8)}${giornoOggi}`);
-  const totaleMeseScorso = speseMeseScorso.reduce((somma, s) => somma + s.importo, 0);
+  const totaleMeseScorso = somma(diTipo(speseMeseScorso, 'spesa'));
 
   // Totale per categoria, dalla più costosa
   const perCategoria = {};
@@ -63,6 +68,22 @@ export async function disegna(contenitore) {
         💾 <strong>${giorniBackup === null ? 'Non hai ancora fatto un backup' : `Ultimo backup ${giorniBackup} giorni fa`}</strong><br>
         <span>Tocca qui per salvarlo su iCloud Drive.</span>
       </a>` : ''}
+
+    <section class="scheda">
+      <h2>Bilancio di ${proteggi(nomeMese(adesso))}</h2>
+      ${conti.entrate || conti.investito ? `
+        <dl class="bilancio">
+          <dt>💰 Entrate</dt><dd class="importo-entrata">+${formattaEuro(conti.entrate)}</dd>
+          <dt>💸 Spese</dt><dd>${conti.spese ? "−" : ""}${formattaEuro(conti.spese)}</dd>
+          <dt>📈 Investito</dt><dd class="importo-investimento">${conti.investito ? "−" : ""}${formattaEuro(conti.investito)}</dd>
+          <dt class="riga-totale">Rimasto</dt>
+          <dd class="riga-totale ${conti.rimasto < 0 ? 'in-aumento' : ''}">${formattaEuro(conti.rimasto)}</dd>
+        </dl>
+        ${conti.percentualeRisparmio !== null ? `<p class="sottotitolo">Hai tenuto da parte il
+          <strong>${conti.percentualeRisparmio}%</strong> delle entrate (investito + rimasto)</p>` : ''}` : `
+        <p class="vuoto">Aggiungi lo stipendio per vedere quanto ti rimane:<br>
+          <a href="#/nuova?tipo=entrata">＋ Nuova entrata</a></p>`}
+    </section>
 
     <section class="scheda">
       <h2>Speso a ${proteggi(nomeMese(adesso))}</h2>

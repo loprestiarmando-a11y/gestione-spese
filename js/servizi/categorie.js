@@ -6,11 +6,18 @@
    ========================================================== */
 
 import { leggiTutti } from '../db.js';
+import { tipoDi } from '../dati-iniziali.js';
 
-/** Tutte le categorie, nell'ordine scelto (campo "ordine"). */
-export async function caricaCategorie() {
+/**
+ * Le categorie, nell'ordine scelto (campo "ordine").
+ * @param {string} [tipo]  'spesa', 'entrata' o 'investimento':
+ *                         se indicato, solo le categorie di quel tipo
+ */
+export async function caricaCategorie(tipo) {
   const categorie = await leggiTutti('categorie');
-  return categorie.sort((a, b) => a.ordine - b.ordine);
+  return categorie
+    .filter((c) => !tipo || tipoDi(c) === tipo)
+    .sort((a, b) => a.ordine - b.ordine);
 }
 
 /**

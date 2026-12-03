@@ -18,7 +18,7 @@
    ========================================================== */
 
 // Cambiando questo nome si forza la ricreazione della cache
-const CACHE = 'gestione-spese-v1';
+const CACHE = 'gestione-spese-v2';
 
 // File salvati subito alla prima apertura: il minimo per funzionare offline
 const FILE_ESSENZIALI = [
@@ -39,6 +39,7 @@ const FILE_ESSENZIALI = [
   './js/servizi/ricorrenze.js',
   './js/servizi/calendario.js',
   './js/servizi/grafici.js',
+  './js/servizi/bilancio.js',
   './js/servizi/aggiornamenti.js',
   './js/servizi/lettura.js',
   './js/servizi/analisi-testo.js',

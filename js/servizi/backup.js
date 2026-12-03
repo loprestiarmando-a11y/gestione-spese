@@ -18,6 +18,7 @@ import {
 } from '../db.js';
 import { mappaCategorie, nomeSottocategoria } from './categorie.js';
 import { oggi, centesimiInTesto, giorniTra } from '../utils.js';
+import { TIPI_MOVIMENTO, tipoDi } from '../dati-iniziali.js';
 
 const NOME_APP = 'gestione-spese';
 const VERSIONE_BACKUP = 1;
@@ -184,13 +185,14 @@ export async function esportaCSV() {
   const categorie = await mappaCategorie();
   const spese = (await leggiTutti('spese')).sort((a, b) => (a.data < b.data ? -1 : 1));
 
-  const intestazione = ['Data', 'Importo', 'Categoria', 'Sottocategoria', 'Descrizione',
+  const intestazione = ['Data', 'Tipo', 'Importo', 'Categoria', 'Sottocategoria', 'Descrizione',
     'Fornitore', 'Metodo di pagamento', 'Periodo dal', 'Periodo al', 'Note', 'Allegato'];
 
   const righe = spese.map((s) => {
     const categoria = categorie.get(s.categoriaId);
     return [
       s.data.split('-').reverse().join('/'),   // 2026-12-02 → 02/12/2026
+      TIPI_MOVIMENTO.find((t) => t.id === tipoDi(s))?.nome || 'Spesa',
       centesimiInTesto(s.importo),             // 12,50 (virgola: Excel la capisce)
       categoria?.nome || '',
       nomeSottocategoria(categoria, s.sottocategoriaId),

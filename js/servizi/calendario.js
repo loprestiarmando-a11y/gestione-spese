@@ -19,6 +19,7 @@
 
 import { leggiTutti } from '../db.js';
 import { formattaEuro, oggi } from '../utils.js';
+import { tipoDi } from '../dati-iniziali.js';
 import { consegnaFile } from './backup.js';
 
 /** "2026-12-02" → "20261202" (formato date del calendario) */
@@ -85,6 +86,8 @@ function momentoAvviso(preavviso) {
 /** Crea il testo del file .ics con tutte le ricorrenze attive. */
 export async function creaCalendario() {
   const ricorrenze = (await leggiTutti('ricorrenze')).filter((r) => r.attiva);
+  const categorie = new Map((await leggiTutti('categorie')).map((c) => [c.id, c]));
+  const ICONE = { spesa: '💶', entrata: '💰', investimento: '📈' };
   const adesso = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
 
   const righe = [
@@ -107,7 +110,7 @@ export async function creaCalendario() {
       `DTSTAMP:${adesso}`,
       `DTSTART;VALUE=DATE:${dataICS(r.prossimaScadenza)}`,
       `DTEND;VALUE=DATE:${giornoDopo(r.prossimaScadenza)}`,
-      `SUMMARY:${testoICS(`💶 ${r.nome}${importo}`)}`,
+      `SUMMARY:${testoICS(`${ICONE[tipoDi(categorie.get(r.categoriaId))]} ${r.nome}${importo}`)}`,
       `DESCRIPTION:${testoICS(descrizione)}`,
       `RRULE:${regolaRipetizione(r)}`,
       'TRANSP:TRANSPARENT', // non risulta "occupato" nel calendario

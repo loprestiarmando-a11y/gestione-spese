@@ -1165,3 +1165,49 @@ body.bloccata {
 body.oscurata .contenuto {
   filter: blur(16px);
 }
+
+
+/* ==========================================================
+   ENTRATE, INVESTIMENTI E BILANCIO
+   ========================================================== */
+.importo-entrata { color: #15803d; }
+.importo-investimento { color: #7c3aed; }
+@media (prefers-color-scheme: dark) {
+  .importo-entrata { color: #4ade80; }
+  .importo-investimento { color: #c4b5fd; }
+}
+
+/* Tabella del bilancio: etichetta a sinistra, importo a destra */
+.bilancio {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  margin: 4px 0 8px;
+}
+
+.bilancio dt { color: var(--testo-secondario); }
+.bilancio dd { margin: 0; text-align: right; font-weight: 600; }
+
+.bilancio .riga-totale {
+  padding-top: 8px;
+  border-top: 1px solid var(--bordo);
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--testo);
+}
+
+/* Serie "entrate" nei grafici */
+.serie-entrate { fill: #16a34a; background: #16a34a; }
+
+/* Selettore Spesa/Entrata/Investimento nel modulo: testo più piccolo */
+.modulo .linguette button { font-size: 0.85rem; }
+
+/* Titoli dei gruppi nella schermata Categorie */
+.titolo-gruppo {
+  margin: 24px 4px 8px;
+  font-size: 1.05rem;
+}
+
+/* Storico: totali del mese a destra, possono andare a capo */
+.intestazione-mese { flex-wrap: wrap; gap: 4px 12px; }
+.riassunto-mese { font-size: 0.8rem; font-weight: 400; text-align: right; }

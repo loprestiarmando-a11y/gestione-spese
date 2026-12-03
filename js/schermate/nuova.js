@@ -6,6 +6,11 @@
    - #/nuova?id=5            → modificare (o eliminare) la spesa n° 5
    - #/nuova?copia=5         → nuova spesa partendo da una copia della n° 5
    - #/nuova?ricorrenza=3    → registrare il pagamento di una scadenza
+   - #/nuova?tipo=entrata    → nuova entrata (o tipo=investimento)
+
+   TIPO DI MOVIMENTO
+   In alto c'è un selettore Spesa / Entrata / Investimento:
+   cambia le categorie mostrate e viene salvato con il movimento.
 
    Pensato per essere VELOCE dal telefono:
    - obbligatori solo importo e categoria (la data è già oggi);
@@ -26,7 +31,9 @@ import {
   mostraAllegato, formattaDimensione,
 } from '../servizi/allegati.js';
 import { segnaComePagata } from '../servizi/ricorrenze.js';
-import { METODI_PAGAMENTO, METODO_PREDEFINITO } from '../dati-iniziali.js';
+import {
+  METODI_PAGAMENTO, METODO_PREDEFINITO, TIPI_MOVIMENTO, tipoDi,
+} from '../dati-iniziali.js';
 import { apriFinestra } from '../componenti.js';
 import {
   oggi, leggiImporto, centesimiInTesto, proteggi, mostraAvviso, formattaData,
@@ -34,10 +41,22 @@ import {
 
 // Il titolo cambia in base a cosa stiamo facendo
 export function titolo(parametri) {
-  if (parametri.id) return 'Modifica spesa';
-  if (parametri.copia) return 'Duplica spesa';
-  if (parametri.ricorrenza) return 'Registra pagamento';
+  if (parametri.id) return 'Modifica';
+  if (parametri.copia) return 'Duplica';
+  if (parametri.ricorrenza) return 'Registra';
+  return titoloNuovo(parametri.tipo);
+}
+
+/** "Nuova spesa", "Nuova entrata", "Nuovo investimento" */
+function titoloNuovo(tipo) {
+  if (tipo === 'entrata') return 'Nuova entrata';
+  if (tipo === 'investimento') return 'Nuovo investimento';
   return 'Nuova spesa';
+}
+
+/** "spesa", "entrata", "investimento" con l'articolo giusto per i messaggi */
+function nomeTipo(tipo) {
+  return TIPI_MOVIMENTO.find((t) => t.id === tipo)?.nome.toLowerCase() || 'spesa';
 }
 
 // Nella barra in basso resta acceso il pulsante "+"
@@ -93,6 +112,18 @@ export async function disegna(contenitore, parametri) {
     }
   }
 
+  // Tipo di movimento: da quello che stiamo modificando/copiando,
+  // dalla categoria della ricorrenza, dall'indirizzo, o "spesa"
+  const categoriaIniziale = categorie.find((c) => c.id === valori.categoriaId);
+  let tipoAttivo = valori.tipo
+    || (categoriaIniziale ? tipoDi(categoriaIniziale) : null)
+    || (TIPI_MOVIMENTO.some((t) => t.id === parametri.tipo) ? parametri.tipo : 'spesa');
+
+  // Per le entrate nuove il metodo tipico è il bonifico (es. lo stipendio)
+  if (!spesa && tipoAttivo === 'entrata' && valori.metodo === METODO_PREDEFINITO) {
+    valori = { ...valori, metodo: 'Bonifico' };
+  }
+
   // Stato attuale delle scelte fatte con i pulsanti
   let categoriaScelta = valori.categoriaId || null;
   let sottocategoriaScelta = valori.sottocategoriaId || null;
@@ -108,11 +139,6 @@ export async function disegna(contenitore, parametri) {
   const fornitoriUsati = [...new Set(
     tutteLeSpese.map((s) => s.fornitore).filter(Boolean),
   )].sort();
-
-  // Mostriamo le categorie non nascoste (più quella già scelta)
-  const categorieVisibili = categorie.filter(
-    (c) => !c.nascosta || c.id === categoriaScelta,
-  );
 
   // Apriamo "Altri dettagli" se contiene già qualche valore
   const dettagliPieni = Boolean(
@@ -130,6 +156,12 @@ export async function disegna(contenitore, parametri) {
         <p class="nota-info">🔁 Scadenza <strong>${proteggi(ricorrenza.nome)}</strong>
           del ${formattaData(ricorrenza.prossimaScadenza)}. Controlla l'importo e salva.</p>` : ''}
 
+      <!-- TIPO: spesa, entrata o investimento -->
+      <div class="linguette" role="group" aria-label="Tipo di movimento">
+        ${TIPI_MOVIMENTO.map((t) => `
+          <button type="button" data-tipo="${t.id}">${t.icona} ${t.nome}</button>`).join('')}
+      </div>
+
       <!-- IMPORTO: grande, in alto, la prima cosa da scrivere -->
       <div class="scheda campo-importo">
         <label for="importo">Importo</label>
@@ -144,14 +176,7 @@ export async function disegna(contenitore, parametri) {
       <!-- CATEGORIA: pulsanti da toccare -->
       <fieldset class="scheda">
         <legend>Categoria</legend>
-        <div class="griglia-categorie">
-          ${categorieVisibili.map((c) => `
-            <button type="button" class="pulsante-categoria" data-categoria="${proteggi(c.id)}"
-                    aria-pressed="false" aria-label="${proteggi(c.nome)}">
-              <span class="icona" aria-hidden="true">${proteggi(c.icona)}</span>
-              <span>${proteggi(c.nome)}</span>
-            </button>`).join('')}
-        </div>
+        <div class="griglia-categorie"></div>
         <!-- Le sottocategorie compaiono dopo aver scelto la categoria -->
         <div id="sottocategorie" class="chips"></div>
       </fieldset>
@@ -219,9 +244,7 @@ export async function disegna(contenitore, parametri) {
 
       <p id="errore-modulo" class="errore" role="alert" hidden></p>
 
-      <button type="submit" class="pulsante pulsante-principale">
-        ${spesa ? 'Salva modifiche' : 'Salva spesa'}
-      </button>
+      <button type="submit" class="pulsante pulsante-principale" id="pulsante-salva"></button>
 
       ${spesa ? `
         <div class="riga-pulsanti">
@@ -239,6 +262,49 @@ export async function disegna(contenitore, parametri) {
   const campi = modulo.elements;
   const boxSottocategorie = contenitore.querySelector('#sottocategorie');
   const boxErrore = contenitore.querySelector('#errore-modulo');
+
+  /**
+   * Disegna i pulsanti delle categorie del tipo attivo
+   * (non nascoste, più quella già scelta) e aggiorna titolo e pulsante.
+   */
+  function disegnaCategorie() {
+    contenitore.querySelectorAll('[data-tipo]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.tipo === tipoAttivo));
+    });
+    const visibili = categorie.filter(
+      (c) => tipoDi(c) === tipoAttivo && (!c.nascosta || c.id === categoriaScelta),
+    );
+    contenitore.querySelector('.griglia-categorie').innerHTML = visibili.map((c) => `
+      <button type="button" class="pulsante-categoria" data-categoria="${proteggi(c.id)}"
+              aria-pressed="false" aria-label="${proteggi(c.nome)}">
+        <span class="icona" aria-hidden="true">${proteggi(c.icona)}</span>
+        <span>${proteggi(c.nome)}</span>
+      </button>`).join('') || '<p class="vuoto">Nessuna categoria: aggiungila in Altro → Categorie.</p>';
+
+    contenitore.querySelector('#pulsante-salva').textContent = spesa
+      ? 'Salva modifiche'
+      : `Salva ${nomeTipo(tipoAttivo)}`;
+    if (!spesa && !parametri.copia && !ricorrenza) {
+      const testo = titoloNuovo(tipoAttivo);
+      document.getElementById('titolo-schermata').textContent = testo;
+      document.title = `${testo} · Gestione Spese`;
+    }
+    aggiornaScelte();
+  }
+
+  // Cambio di tipo: si azzera la categoria (le categorie sono diverse)
+  contenitore.querySelector('.linguette').addEventListener('click', (evento) => {
+    const nuovo = evento.target.closest('[data-tipo]')?.dataset.tipo;
+    if (!nuovo || nuovo === tipoAttivo) return;
+    tipoAttivo = nuovo;
+    categoriaScelta = null;
+    sottocategoriaScelta = null;
+    // Metodo proposto: bonifico per le entrate, carta per il resto
+    const metodo = contenitore.querySelector('#metodo');
+    if (nuovo === 'entrata' && metodo.value === METODO_PREDEFINITO) metodo.value = 'Bonifico';
+    if (nuovo !== 'entrata' && metodo.value === 'Bonifico') metodo.value = METODO_PREDEFINITO;
+    disegnaCategorie();
+  });
 
   /** Aggiorna l'aspetto dei pulsanti categoria e mostra le sottocategorie. */
   function aggiornaScelte() {
@@ -278,7 +344,7 @@ export async function disegna(contenitore, parametri) {
     aggiornaScelte();
   });
 
-  aggiornaScelte();
+  disegnaCategorie();
 
   /**
    * Se scrivi un fornitore già usato e non hai ancora scelto la
@@ -289,7 +355,8 @@ export async function disegna(contenitore, parametri) {
     const precedente = tutteLeSpese
       .filter((s) => s.fornitore && s.fornitore.toLowerCase() === fornitore.toLowerCase())
       .sort(confrontaSpeseRecentiPrima)[0];
-    if (precedente && categorie.some((c) => c.id === precedente.categoriaId)) {
+    const categoria = categorie.find((c) => c.id === precedente?.categoriaId);
+    if (precedente && categoria && tipoDi(categoria) === tipoAttivo) {
       categoriaScelta = precedente.categoriaId;
       sottocategoriaScelta = precedente.sottocategoriaId || null;
       aggiornaScelte();
@@ -425,9 +492,12 @@ export async function disegna(contenitore, parametri) {
     if (!campi.descrizione.value) imposta(campi.descrizione, r.descrizione);
 
     if (r.categoriaId) {
+      // Es. una busta paga fa passare il modulo su "Entrata"
+      const categoria = categorie.find((c) => c.id === r.categoriaId);
+      if (categoria) tipoAttivo = tipoDi(categoria);
       categoriaScelta = r.categoriaId;
       sottocategoriaScelta = r.sottocategoriaId || null;
-      aggiornaScelte();
+      disegnaCategorie();
     }
 
     // Se abbiamo compilato campi dentro "Altri dettagli", lo apriamo
@@ -488,6 +558,7 @@ export async function disegna(contenitore, parametri) {
     const dati = {
       ...(spesa || { creataIl: adesso }), // in modifica teniamo id e data di creazione
       importo,
+      tipo: tipoAttivo,
       categoriaId: categoriaScelta,
       sottocategoriaId: sottocategoriaScelta,
       data: campi.data.value,
@@ -523,7 +594,8 @@ export async function disegna(contenitore, parametri) {
       return;
     }
 
-    mostraAvviso(spesa ? 'Modifiche salvate ✓' : 'Spesa salvata ✓');
+    const nome = nomeTipo(tipoAttivo);
+    mostraAvviso(spesa ? 'Modifiche salvate ✓' : `${nome.charAt(0).toUpperCase()}${nome.slice(1)} salvat${tipoAttivo === 'investimento' ? 'o' : 'a'} ✓`);
     location.hash = '#/home';
   });
 
@@ -534,10 +606,10 @@ export async function disegna(contenitore, parametri) {
     contenitore.querySelector('#annulla').addEventListener('click', () => history.back());
 
     contenitore.querySelector('#elimina').addEventListener('click', async () => {
-      if (!confirm('Eliminare definitivamente questa spesa (e il suo allegato)?')) return;
+      if (!confirm('Eliminare definitivamente questo movimento (e il suo allegato)?')) return;
       if (spesa.allegatoId) await eliminaAllegato(spesa.allegatoId);
       await elimina('spese', spesa.id);
-      mostraAvviso('Spesa eliminata');
+      mostraAvviso('Eliminato');
       location.hash = '#/home';
     });
   }

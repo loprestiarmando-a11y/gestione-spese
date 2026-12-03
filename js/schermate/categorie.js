@@ -16,6 +16,7 @@
 import { salva, elimina, contaSpesePerCategoria, spesePerCategoria } from '../db.js';
 import { caricaCategorie, creaId } from '../servizi/categorie.js';
 import { proteggi, mostraAvviso } from '../utils.js';
+import { TIPI_MOVIMENTO, tipoDi } from '../dati-iniziali.js';
 
 export const titolo = 'Categorie';
 export const sezione = 'altro'; // nella barra resta acceso "Altro"
@@ -32,11 +33,17 @@ export async function disegna(contenitore) {
   contenitore.innerHTML = `
     <p><a href="#/altro" class="link-indietro">‹ Altro</a></p>
 
-    <button type="button" class="pulsante pulsante-principale" data-azione="nuova-categoria">
-      ＋ Nuova categoria
+    ${TIPI_MOVIMENTO.map((tipo) => {
+      // Le categorie sono divise in tre gruppi: spese, entrate, investimenti
+      const gruppo = categorie.filter((c) => tipoDi(c) === tipo.id);
+      return `
+    <h3 class="titolo-gruppo">${tipo.icona} ${tipo.id === 'spesa' ? 'Spese' : tipo.id === 'entrata' ? 'Entrate' : 'Investimenti'}</h3>
+    <button type="button" class="pulsante" style="width:100%;margin-bottom:12px"
+            data-azione="nuova-categoria" data-tipo="${tipo.id}">
+      ＋ Nuova categoria (${tipo.nome.toLowerCase()})
     </button>
 
-    ${categorie.map((c, posizione) => `
+    ${gruppo.map((c, posizione) => `
       <section class="scheda ${c.nascosta ? 'nascosta' : ''}">
         <div class="riga-categoria">
           <span class="icona-grande" aria-hidden="true">${proteggi(c.icona)}</span>
@@ -49,7 +56,7 @@ export async function disegna(contenitore) {
               data-azione="su" data-categoria="${c.id}" ${posizione === 0 ? 'disabled' : ''}>↑</button>
             <button type="button" class="pulsante-icona" title="Sposta giù" aria-label="Sposta giù"
               data-azione="giu" data-categoria="${c.id}"
-              ${posizione === categorie.length - 1 ? 'disabled' : ''}>↓</button>
+              ${posizione === gruppo.length - 1 ? 'disabled' : ''}>↓</button>
           </span>
         </div>
 
@@ -78,7 +85,8 @@ export async function disegna(contenitore) {
           ＋ Aggiungi sottocategoria
         </button>
       </section>
-    `).join('')}
+    `).join('')}`;
+    }).join('')}
   `;
 
 
@@ -94,14 +102,16 @@ export async function disegna(contenitore) {
     const { azione } = pulsante.dataset;
     const categoria = categorie.find((c) => c.id === pulsante.dataset.categoria);
     const sotto = categoria?.sottocategorie.find((s) => s.id === pulsante.dataset.sotto);
+    // Lo spostamento su/giù avviene dentro il gruppo dello stesso tipo
+    const gruppo = categorie.filter((c) => tipoDi(c) === tipoDi(categoria));
 
     const AZIONI = {
-      'nuova-categoria': () => nuovaCategoria(categorie),
+      'nuova-categoria': () => nuovaCategoria(categorie, pulsante.dataset.tipo),
       modifica: () => modificaCategoria(categoria),
       visibilita: () => cambiaVisibilita(categoria),
       elimina: () => eliminaCategoria(categoria),
-      su: () => sposta(categorie, categoria, -1),
-      giu: () => sposta(categorie, categoria, +1),
+      su: () => sposta(gruppo, categoria, -1),
+      giu: () => sposta(gruppo, categoria, +1),
       'aggiungi-sotto': () => aggiungiSottocategoria(categoria),
       'rinomina-sotto': () => rinominaSottocategoria(categoria, sotto),
       'visibilita-sotto': () => cambiaVisibilitaSotto(categoria, sotto),
@@ -132,7 +142,7 @@ function chiediTesto(domanda, valoreIniziale = '') {
   return pulito || null;
 }
 
-async function nuovaCategoria(categorie) {
+async function nuovaCategoria(categorie, tipo = 'spesa') {
   const nome = chiediTesto('Nome della nuova categoria:');
   if (!nome) return false;
   const icona = chiediTesto('Icona (un\'emoji, es. 🐶). Lascia vuoto per 📁', '') || '📁';
@@ -143,6 +153,7 @@ async function nuovaCategoria(categorie) {
     icona,
     colore: COLORI_NUOVE[categorie.length % COLORI_NUOVE.length],
     ordine: Math.max(0, ...categorie.map((c) => c.ordine)) + 1,
+    tipo,
     nascosta: false,
     sottocategorie: [],
   };

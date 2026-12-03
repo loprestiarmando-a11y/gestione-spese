@@ -14,6 +14,8 @@
 import { leggiTutti, confrontaSpeseRecentiPrima } from '../db.js';
 import { caricaCategorie, nomeSottocategoria } from '../servizi/categorie.js';
 import { rigaSpesa } from '../componenti.js';
+import { TIPI_MOVIMENTO, tipoDi } from '../dati-iniziali.js';
+import { bilancio } from '../servizi/bilancio.js';
 import {
   formattaEuro, centesimiInTesto, intervalloPeriodo, proteggi,
 } from '../utils.js';
@@ -23,6 +25,7 @@ export const titolo = 'Storico';
 // Filtri attuali (restano in memoria mentre l'app è aperta)
 const filtri = {
   testo: '',
+  tipo: '',            // '' = tutti, oppure 'spesa', 'entrata', 'investimento'
   periodo: 'tutto',
   dal: '',
   al: '',
@@ -55,12 +58,19 @@ export async function disegna(contenitore) {
         <select id="periodo" aria-label="Periodo">
           ${PERIODI.map(([v, t]) => `<option value="${v}" ${v === filtri.periodo ? 'selected' : ''}>${t}</option>`).join('')}
         </select>
-        <select id="categoria" aria-label="Categoria">
-          <option value="">Tutte le categorie</option>
-          ${categorie.map((c) => `<option value="${proteggi(c.id)}" ${c.id === filtri.categoriaId ? 'selected' : ''}>
-            ${proteggi(c.icona)} ${proteggi(c.nome)}</option>`).join('')}
+        <select id="tipo" aria-label="Tipo di movimento">
+          <option value="">Tutti i movimenti</option>
+          ${TIPI_MOVIMENTO.map((t) => `<option value="${t.id}" ${t.id === filtri.tipo ? 'selected' : ''}>
+            ${t.icona} ${t.nome === 'Spesa' ? 'Spese' : t.nome === 'Entrata' ? 'Entrate' : 'Investimenti'}</option>`).join('')}
         </select>
       </div>
+      <select id="categoria" aria-label="Categoria">
+        <option value="">Tutte le categorie</option>
+        ${TIPI_MOVIMENTO.map((t) => `<optgroup label="${t.icona} ${t.nome}">
+          ${categorie.filter((c) => tipoDi(c) === t.id).map((c) => `<option value="${proteggi(c.id)}"
+            ${c.id === filtri.categoriaId ? 'selected' : ''}>${proteggi(c.icona)} ${proteggi(c.nome)}</option>`).join('')}
+        </optgroup>`).join('')}
+      </select>
       <div id="date-personalizzate" class="due-colonne" hidden>
         <label>dal <input type="date" id="dal" value="${filtri.dal}"></label>
         <label>al <input type="date" id="al" value="${filtri.al}"></label>
@@ -112,11 +122,10 @@ export async function disegna(contenitore) {
 
     const trovate = spese.filter((s) =>
       (!intervallo || (s.data >= intervallo.dal && s.data <= intervallo.al))
+      && (!filtri.tipo || tipoDi(s) === filtri.tipo)
       && (!filtri.categoriaId || s.categoriaId === filtri.categoriaId)
       && (!filtri.sottocategoriaId || s.sottocategoriaId === filtri.sottocategoriaId)
       && corrispondeAllaRicerca(s, cerca));
-
-    const totale = trovate.reduce((somma, s) => somma + s.importo, 0);
 
     if (!spese.length) {
       $('#risultati').innerHTML = `<div class="scheda"><p class="vuoto">Nessuna spesa ancora.<br>
@@ -134,14 +143,14 @@ export async function disegna(contenitore) {
 
     $('#risultati').innerHTML = `
       <p class="riepilogo-filtri">
-        <strong>${trovate.length}</strong> spes${trovate.length === 1 ? 'a' : 'e'} ·
-        totale <strong>${formattaEuro(totale)}</strong>
+        <strong>${trovate.length}</strong> moviment${trovate.length === 1 ? 'o' : 'i'} ·
+        ${riassunto(trovate)}
       </p>
       ${trovate.length ? [...perMese].map(([mese, elenco]) => `
         <section class="scheda">
           <h2 class="intestazione-mese">
             <span>${nomeDelMese(mese)}</span>
-            <span>${formattaEuro(elenco.reduce((t, s) => t + s.importo, 0))}</span>
+            <span class="riassunto-mese">${riassunto(elenco)}</span>
           </h2>
           <ul class="elenco-spese">
             ${elenco.map((s) => rigaSpesa(s, mappa.get(s.categoriaId))).join('')}
@@ -153,6 +162,7 @@ export async function disegna(contenitore) {
   // Ogni modifica dei filtri aggiorna l'elenco
   $('#ricerca').addEventListener('input', (e) => { filtri.testo = e.target.value; aggiornaRisultati(); });
   $('#periodo').addEventListener('change', (e) => { filtri.periodo = e.target.value; aggiornaRisultati(); });
+  $('#tipo').addEventListener('change', (e) => { filtri.tipo = e.target.value; aggiornaRisultati(); });
   $('#dal').addEventListener('change', (e) => { filtri.dal = e.target.value; aggiornaRisultati(); });
   $('#al').addEventListener('change', (e) => { filtri.al = e.target.value; aggiornaRisultati(); });
   $('#categoria').addEventListener('change', (e) => {
@@ -165,6 +175,19 @@ export async function disegna(contenitore) {
 
   aggiornaSottocategorie();
   aggiornaRisultati();
+}
+
+/**
+ * Totali compatti di un gruppo di movimenti, solo quelli presenti:
+ * "spese 120,00 € · entrate +1.800,00 € · investiti 200,00 €"
+ */
+function riassunto(movimenti) {
+  const c = bilancio(movimenti);
+  const parti = [];
+  if (c.spese) parti.push(`spese <strong>${formattaEuro(c.spese)}</strong>`);
+  if (c.entrate) parti.push(`entrate <strong class="importo-entrata">+${formattaEuro(c.entrate)}</strong>`);
+  if (c.investito) parti.push(`investiti <strong class="importo-investimento">${formattaEuro(c.investito)}</strong>`);
+  return parti.join(' · ') || formattaEuro(0);
 }
 
 /** "2026-12" → "Dicembre 2026" */

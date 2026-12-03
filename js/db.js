@@ -18,7 +18,7 @@
    solo questo file.
    ========================================================== */
 
-import { CATEGORIE_INIZIALI } from './dati-iniziali.js';
+import { CATEGORIE_INIZIALI, CATEGORIE_ENTRATE_INVESTIMENTI } from './dati-iniziali.js';
 
 const NOME_DB = 'gestione-spese';
 
@@ -211,10 +211,25 @@ export function salvaImpostazione(chiave, valore) {
  */
 export async function preparaDatabase() {
   const giaFatto = await leggiImpostazione('categorie-iniziali-inserite', false);
-  if (giaFatto) return;
-
-  for (const categoria of CATEGORIE_INIZIALI) {
-    await salva('categorie', categoria);
+  if (!giaFatto) {
+    for (const categoria of CATEGORIE_INIZIALI) {
+      await salva('categorie', categoria);
+    }
+    await salvaImpostazione('categorie-iniziali-inserite', true);
   }
-  await salvaImpostazione('categorie-iniziali-inserite', true);
+
+  // Versione 2: categorie di entrate e investimenti.
+  // Aggiunte in fondo all'elenco, una sola volta, saltando
+  // quelle con un id già usato (non sovrascriviamo nulla).
+  const entrateFatte = await leggiImpostazione('categorie-entrate-inserite', false);
+  if (!entrateFatte) {
+    const esistenti = await leggiTutti('categorie');
+    let ordine = Math.max(0, ...esistenti.map((c) => c.ordine || 0));
+    for (const categoria of CATEGORIE_ENTRATE_INVESTIMENTI) {
+      if (esistenti.some((c) => c.id === categoria.id)) continue;
+      ordine += 1;
+      await salva('categorie', { ...categoria, ordine });
+    }
+    await salvaImpostazione('categorie-entrate-inserite', true);
+  }
 }

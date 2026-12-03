@@ -3,10 +3,22 @@
    ========================================================== */
 
 import { descriviCategoria } from './servizi/categorie.js';
+import { tipoDi } from './dati-iniziali.js';
 import { formattaEuro, formattaData, proteggi } from './utils.js';
 
 /**
- * Una riga dell'elenco spese (toccandola si apre la modifica).
+ * L'importo con il segno giusto: le entrate in verde con il "+",
+ * gli investimenti in viola, le spese normali.
+ */
+export function importoConSegno(movimento) {
+  const tipo = tipoDi(movimento);
+  if (tipo === 'entrata') return `<span class="importo-entrata">+${formattaEuro(movimento.importo)}</span>`;
+  if (tipo === 'investimento') return `<span class="importo-investimento">${formattaEuro(movimento.importo)}</span>`;
+  return formattaEuro(movimento.importo);
+}
+
+/**
+ * Una riga dell'elenco movimenti (toccandola si apre la modifica).
  * Usata nella Home e nello Storico.
  */
 export function rigaSpesa(spesa, categoria) {
@@ -21,7 +33,7 @@ export function rigaSpesa(spesa, categoria) {
             ${formattaData(spesa.data)} · ${proteggi(descriviCategoria(categoria, spesa.sottocategoriaId))}
           </span>
         </span>
-        <span class="importo">${formattaEuro(spesa.importo)}</span>
+        <span class="importo">${importoConSegno(spesa)}</span>
       </a>
     </li>`;
 }

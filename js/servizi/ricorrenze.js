@@ -23,6 +23,7 @@
    ========================================================== */
 
 import { leggiTutti, salva } from '../db.js';
+import { tipoDi } from '../dati-iniziali.js';
 import { oggi, aggiungiMesi, giorniTra, dataInTesto } from '../utils.js';
 
 export const FREQUENZE = [
@@ -70,6 +71,7 @@ export async function segnaComePagata(ricorrenza) {
  */
 export async function creaSpeseAutomatiche() {
   const ricorrenze = await leggiTutti('ricorrenze');
+  const categorie = new Map((await leggiTutti('categorie')).map((c) => [c.id, c]));
   const dataDiOggi = oggi();
   let create = 0;
 
@@ -87,6 +89,8 @@ export async function creaSpeseAutomatiche() {
       await salva('spese', {
         data: r.prossimaScadenza,
         importo: r.importo,
+        // spesa, entrata o investimento: lo dice la categoria
+        tipo: tipoDi(categorie.get(r.categoriaId)),
         categoriaId: r.categoriaId,
         sottocategoriaId: r.sottocategoriaId || null,
         descrizione: r.nome,
@@ -94,7 +98,7 @@ export async function creaSpeseAutomatiche() {
         metodo: r.metodo || '',
         periodoDal: '',
         periodoAl: '',
-        note: 'Inserita automaticamente (spesa ricorrente)',
+        note: 'Inserito automaticamente (ricorrenza)',
         ricorrenzaId: r.id,
         creataIl: adesso,
         modificataIl: adesso,
@@ -149,4 +153,6 @@ export const MODELLI = [
   { nome: 'Bollo auto', tipo: 'promemoria', categoriaId: 'auto', sottocategoriaId: 'bollo', frequenza: 12 },
   { nome: 'Assicurazione auto', tipo: 'promemoria', categoriaId: 'auto', sottocategoriaId: 'assicurazione-auto', frequenza: 12 },
   { nome: 'Palestra', tipo: 'promemoria', categoriaId: 'abbonamenti', sottocategoriaId: 'palestra', frequenza: 12 },
+  { nome: 'Stipendio', tipo: 'promemoria', categoriaId: 'stipendio', sottocategoriaId: null, frequenza: 1, metodo: 'Bonifico' },
+  { nome: 'Investimento mensile', tipo: 'automatica', categoriaId: 'investimenti', sottocategoriaId: 'pac', frequenza: 1, importo: 20000, metodo: 'Addebito in conto' },
 ];

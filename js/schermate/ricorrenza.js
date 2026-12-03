@@ -8,7 +8,7 @@
 import { leggi, salva, elimina } from '../db.js';
 import { caricaCategorie } from '../servizi/categorie.js';
 import { FREQUENZE, MODELLI, creaSpeseAutomatiche } from '../servizi/ricorrenze.js';
-import { METODI_PAGAMENTO } from '../dati-iniziali.js';
+import { METODI_PAGAMENTO, TIPI_MOVIMENTO, tipoDi } from '../dati-iniziali.js';
 import {
   oggi, leggiImporto, centesimiInTesto, proteggi, mostraAvviso,
 } from '../utils.js';
@@ -34,10 +34,13 @@ export async function disegna(contenitore, parametri) {
     tipo: 'promemoria', frequenza: 1, prossimaScadenza: oggi(), preavviso: 3, attiva: true,
   };
 
-  const opzioniCategorie = categorie
-    .filter((c) => !c.nascosta || c.id === r.categoriaId)
+  // Categorie raggruppate per tipo (spese, entrate, investimenti)
+  const opzioniCategorie = TIPI_MOVIMENTO.map((t) => `<optgroup label="${t.icona} ${t.nome}">
+    ${categorie
+    .filter((c) => tipoDi(c) === t.id && (!c.nascosta || c.id === r.categoriaId))
     .map((c) => `<option value="${proteggi(c.id)}" ${c.id === r.categoriaId ? 'selected' : ''}>
-      ${proteggi(c.icona)} ${proteggi(c.nome)}</option>`).join('');
+      ${proteggi(c.icona)} ${proteggi(c.nome)}</option>`).join('')}
+  </optgroup>`).join('');
 
   contenitore.innerHTML = `
     <p><a href="#/ricorrenze" class="link-indietro">‹ Spese ricorrenti</a></p>
@@ -45,6 +48,7 @@ export async function disegna(contenitore, parametri) {
     ${esistente ? '' : `
       <section class="scheda">
         <h2>Parti da un modello</h2>
+        <p class="aiuto">Vale anche per le entrate (stipendio) e gli investimenti.</p>
         <div class="chips">
           ${MODELLI.map((m, i) => `<button type="button" class="chip" data-modello="${i}">${proteggi(m.nome)}</button>`).join('')}
         </div>
@@ -145,6 +149,7 @@ export async function disegna(contenitore, parametri) {
     aggiornaSottocategorie(m.sottocategoriaId);
     campi.frequenza.value = String(m.frequenza);
     if (m.metodo) campi.metodo.value = m.metodo;
+    if (m.importo) campi.importo.value = centesimiInTesto(m.importo);
     aggiornaEtichettaImporto();
     campi.importo.focus();
   });

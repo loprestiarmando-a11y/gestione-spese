@@ -94,6 +94,64 @@ export const CATEGORIE_INIZIALI = [
   },
 ];
 
+/* ----------------------------------------------------------
+   TIPI DI MOVIMENTO
+   Ogni categoria (e quindi ogni movimento salvato) ha un tipo:
+   - 'spesa'        → soldi spesi (il tipo predefinito: le
+                      categorie senza "tipo" sono spese)
+   - 'entrata'      → soldi ricevuti (stipendio, rimborsi…)
+   - 'investimento' → soldi messi da parte e investiti: non
+                      contano come spese, ma riducono quello
+                      che "rimane" a fine mese
+   ---------------------------------------------------------- */
+export const TIPI_MOVIMENTO = [
+  { id: 'spesa', nome: 'Spesa', icona: '💸' },
+  { id: 'entrata', nome: 'Entrata', icona: '💰' },
+  { id: 'investimento', nome: 'Investimento', icona: '📈' },
+];
+
+/** Il tipo di una categoria o di un movimento ('spesa' se non indicato). */
+export function tipoDi(oggetto) {
+  return oggetto?.tipo || 'spesa';
+}
+
+/**
+ * Categorie aggiunte nella versione 2 dell'app (entrate e
+ * investimenti). Vengono inserite una sola volta anche nelle
+ * app già in uso, senza toccare le categorie esistenti.
+ */
+export const CATEGORIE_ENTRATE_INVESTIMENTI = [
+  {
+    id: 'stipendio', nome: 'Stipendio', icona: '💼', colore: '#15803d', tipo: 'entrata', nascosta: false,
+    sottocategorie: [],
+  },
+  {
+    id: 'bonus', nome: 'Tredicesima e bonus', icona: '🎁', colore: '#65a30d', tipo: 'entrata', nascosta: false,
+    sottocategorie: [
+      sotto('tredicesima', 'Tredicesima'),
+      sotto('quattordicesima', 'Quattordicesima'),
+      sotto('premi', 'Premi e bonus'),
+    ],
+  },
+  {
+    id: 'rimborsi', nome: 'Rimborsi', icona: '↩️', colore: '#0d9488', tipo: 'entrata', nascosta: false,
+    sottocategorie: [],
+  },
+  {
+    id: 'altre-entrate', nome: 'Altre entrate', icona: '💰', colore: '#4d7c0f', tipo: 'entrata', nascosta: false,
+    sottocategorie: [],
+  },
+  {
+    id: 'investimenti', nome: 'Investimenti', icona: '📈', colore: '#7c3aed', tipo: 'investimento', nascosta: false,
+    sottocategorie: [
+      sotto('pac', 'PAC / ETF'),
+      sotto('fondo-pensione', 'Fondo pensione'),
+      sotto('conto-deposito', 'Conto deposito'),
+      sotto('altri-investimenti', 'Altro'),
+    ],
+  },
+];
+
 /** Metodi di pagamento proposti nel modulo (campo facoltativo). */
 export const METODI_PAGAMENTO = [
   'Carta',
