@@ -2,27 +2,37 @@
    SCHERMATA: CATEGORIE   (Altro → Categorie)
    ----------------------------------------------------------
    Qui puoi:
-   - aggiungere, rinominare, spostare su/giù le categorie;
+   - aggiungere e spostare su/giù le categorie, cambiarne nome,
+     icona e colore (il colore si vede nei grafici);
    - aggiungere e rinominare le sottocategorie;
    - NASCONDERE una categoria o sottocategoria: sparisce dal
      modulo ma le spese vecchie la mantengono (lo storico resta);
    - ELIMINARE una categoria o sottocategoria, ma solo se nessuna
      spesa la usa (altrimenti perderesti informazioni).
-
-   Per chiedere nomi e conferme usiamo le finestrelle standard
-   del browser (prompt e confirm): semplici e funzionano ovunque.
    ========================================================== */
 
-import { salva, elimina, contaSpesePerCategoria, spesePerCategoria } from '../db.js';
+import { salva, elimina, leggiTutti, contaSpesePerCategoria, spesePerCategoria } from '../db.js';
 import { caricaCategorie, creaId } from '../servizi/categorie.js';
 import { proteggi, mostraAvviso } from '../utils.js';
 import { TIPI_MOVIMENTO, tipoDi } from '../dati-iniziali.js';
+import { apriModulo, bollo, chiediConferma, chiediTesto, informa } from '../componenti.js';
+import { icona } from '../icone.js';
 
 export const titolo = 'Categorie';
 export const sezione = 'altro'; // nella barra resta acceso "Altro"
+export const indietro = '#/altro';
 
-// Colori assegnati a turno alle nuove categorie (per i grafici)
-const COLORI_NUOVE = ['#0d9488', '#7c3aed', '#c2410c', '#0369a1', '#be123c', '#4d7c0f'];
+// Colori tra cui scegliere (si distinguono bene anche nei grafici)
+const COLORI = ['#0f766e', '#0891b2', '#2563eb', '#7c3aed', '#9333ea', '#db2777', '#dc2626',
+  '#ea580c', '#ca8a04', '#16a34a', '#65a30d', '#78716c'];
+
+const ICONE = ['🏠', '💡', '🚗', '🛒', '🍽️', '☕', '✈️', '👕', '💊', '🐶', '👶', '🎁', '📚', '🎬',
+  '🎮', '⚽', '💇', '🔧', '🪴', '📱', '🚆', '🏖️', '❤️', '🧾', '💼', '💰', '📈', '🏦', '📁', '📦'];
+
+const NOMI_GRUPPI = { spesa: 'Spese', entrata: 'Entrate', investimento: 'Investimenti' };
+
+// Quale categoria è aperta (così resta aperta dopo una modifica)
+let aperta = null;
 
 
 export async function disegna(contenitore) {
@@ -30,64 +40,62 @@ export async function disegna(contenitore) {
 
   /* ---------- Disegno della pagina ---------- */
 
-  contenitore.innerHTML = `
-    <p><a href="#/altro" class="link-indietro">‹ Altro</a></p>
+  const pulsanteSotto = (azione, simbolo, nome, c, s) => `
+    <button type="button" class="pulsante-icona" title="${nome}" aria-label="${nome} ${proteggi(s.nome)}"
+      data-azione="${azione}" data-categoria="${proteggi(c.id)}" data-sotto="${proteggi(s.id)}">${icona(simbolo)}</button>`;
 
-    ${TIPI_MOVIMENTO.map((tipo) => {
-      // Le categorie sono divise in tre gruppi: spese, entrate, investimenti
-      const gruppo = categorie.filter((c) => tipoDi(c) === tipo.id);
-      return `
-    <h3 class="titolo-gruppo">${tipo.icona} ${tipo.id === 'spesa' ? 'Spese' : tipo.id === 'entrata' ? 'Entrate' : 'Investimenti'}</h3>
-    <button type="button" class="pulsante" style="width:100%;margin-bottom:12px"
-            data-azione="nuova-categoria" data-tipo="${tipo.id}">
-      ＋ Nuova categoria (${tipo.nome.toLowerCase()})
-    </button>
-
-    ${gruppo.map((c, posizione) => `
-      <section class="scheda ${c.nascosta ? 'nascosta' : ''}">
-        <div class="riga-categoria">
-          <span class="icona-grande" aria-hidden="true">${proteggi(c.icona)}</span>
-          <strong class="nome">
-            ${proteggi(c.nome)}
-            ${c.nascosta ? '<small>(nascosta)</small>' : ''}
-          </strong>
-          <span class="azioni">
-            <button type="button" class="pulsante-icona" title="Sposta su" aria-label="Sposta su"
-              data-azione="su" data-categoria="${c.id}" ${posizione === 0 ? 'disabled' : ''}>↑</button>
-            <button type="button" class="pulsante-icona" title="Sposta giù" aria-label="Sposta giù"
-              data-azione="giu" data-categoria="${c.id}"
-              ${posizione === gruppo.length - 1 ? 'disabled' : ''}>↓</button>
-          </span>
-        </div>
-
-        <div class="riga-pulsanti piccoli">
-          <button type="button" class="pulsante" data-azione="modifica" data-categoria="${c.id}">✏️ Modifica</button>
-          <button type="button" class="pulsante" data-azione="visibilita" data-categoria="${c.id}">
-            ${c.nascosta ? '👁 Mostra' : '🙈 Nascondi'}
-          </button>
-          <button type="button" class="pulsante pulsante-pericolo" data-azione="elimina" data-categoria="${c.id}">🗑 Elimina</button>
-        </div>
-
+  const riquadro = (c, posizione, quante) => `
+    <details class="${c.nascosta ? 'nascosta' : ''}" data-id="${proteggi(c.id)}" ${c.id === aperta ? 'open' : ''}>
+      <summary>
+        ${bollo(c)}
+        <span class="testi">${proteggi(c.nome)}
+          ${c.nascosta ? '<small>nascosta</small>' : c.sottocategorie.length ? `<small>${c.sottocategorie.length} sottocategori${c.sottocategorie.length === 1 ? 'a' : 'e'}</small>` : ''}</span>
+        ${icona('giu')}
+      </summary>
+      <div class="corpo">
         <ul class="elenco-sotto">
           ${c.sottocategorie.map((s) => `
             <li class="${s.nascosta ? 'nascosta' : ''}">
               <span class="nome">${proteggi(s.nome)} ${s.nascosta ? '<small>(nascosta)</small>' : ''}</span>
-              <button type="button" class="pulsante-icona" title="Rinomina" aria-label="Rinomina ${proteggi(s.nome)}"
-                data-azione="rinomina-sotto" data-categoria="${c.id}" data-sotto="${s.id}">✏️</button>
-              <button type="button" class="pulsante-icona" title="${s.nascosta ? 'Mostra' : 'Nascondi'}"
-                aria-label="${s.nascosta ? 'Mostra' : 'Nascondi'} ${proteggi(s.nome)}"
-                data-azione="visibilita-sotto" data-categoria="${c.id}" data-sotto="${s.id}">${s.nascosta ? '👁' : '🙈'}</button>
-              <button type="button" class="pulsante-icona" title="Elimina" aria-label="Elimina ${proteggi(s.nome)}"
-                data-azione="elimina-sotto" data-categoria="${c.id}" data-sotto="${s.id}">🗑</button>
+              ${pulsanteSotto('rinomina-sotto', 'matita', 'Rinomina', c, s)}
+              ${pulsanteSotto('visibilita-sotto', s.nascosta ? 'occhio' : 'nascosto', s.nascosta ? 'Mostra' : 'Nascondi', c, s)}
+              ${pulsanteSotto('elimina-sotto', 'cestino', 'Elimina', c, s)}
             </li>`).join('')}
         </ul>
-        <button type="button" class="pulsante-testo" data-azione="aggiungi-sotto" data-categoria="${c.id}">
-          ＋ Aggiungi sottocategoria
+        <button type="button" class="pulsante-testo" data-azione="aggiungi-sotto" data-categoria="${proteggi(c.id)}">
+          ${icona('piu')} Aggiungi sottocategoria
         </button>
-      </section>
-    `).join('')}`;
-    }).join('')}
-  `;
+        <div class="riga-pulsanti">
+          <button type="button" class="pulsante piccolo" data-azione="modifica" data-categoria="${proteggi(c.id)}">${icona('matita')} Modifica</button>
+          <button type="button" class="pulsante piccolo" data-azione="visibilita" data-categoria="${proteggi(c.id)}">
+            ${c.nascosta ? `${icona('occhio')} Mostra` : `${icona('nascosto')} Nascondi`}</button>
+          <button type="button" class="pulsante piccolo" data-azione="su" data-categoria="${proteggi(c.id)}"
+                  aria-label="Sposta su" ${posizione === 0 ? 'disabled' : ''}>${icona('su')}</button>
+          <button type="button" class="pulsante piccolo" data-azione="giu" data-categoria="${proteggi(c.id)}"
+                  aria-label="Sposta giù" ${posizione === quante - 1 ? 'disabled' : ''}>${icona('sotto')}</button>
+          <button type="button" class="pulsante piccolo pulsante-pericolo" data-azione="elimina" data-categoria="${proteggi(c.id)}"
+                  aria-label="Elimina ${proteggi(c.nome)}">${icona('cestino')}</button>
+        </div>
+      </div>
+    </details>`;
+
+  // Le categorie sono divise in tre gruppi: spese, entrate, investimenti
+  contenitore.innerHTML = TIPI_MOVIMENTO.map((tipo) => {
+    const gruppo = categorie.filter((c) => tipoDi(c) === tipo.id);
+    return `
+      <h2 class="titolo-gruppo">${NOMI_GRUPPI[tipo.id]}</h2>
+      ${gruppo.length ? `<section class="scheda elenco-categorie">
+        ${gruppo.map((c, i) => riquadro(c, i, gruppo.length)).join('')}
+      </section>` : ''}
+      <button type="button" class="pulsante largo scheda-esterna" data-azione="nuova-categoria" data-tipo="${tipo.id}">
+        ${icona('piu')} Nuova categoria di ${tipo.nome.toLowerCase()}
+      </button>`;
+  }).join('');
+
+  contenitore.querySelectorAll('details').forEach((d) => d.addEventListener('toggle', () => {
+    if (d.open) aperta = d.dataset.id;
+    else if (aperta === d.dataset.id) aperta = null;
+  }));
 
 
   /* ---------- Gestione dei tocchi ----------
@@ -134,39 +142,71 @@ export async function disegna(contenitore) {
    Ognuna restituisce true se ha salvato una modifica.
    ========================================================== */
 
-/** Chiede un testo; restituisce null se l'utente annulla o lascia vuoto. */
-function chiediTesto(domanda, valoreIniziale = '') {
-  const risposta = prompt(domanda, valoreIniziale);
-  if (risposta === null) return null;
-  const pulito = risposta.trim();
-  return pulito || null;
+/**
+ * Finestra con nome, icona e colore.
+ * Restituisce { nome, icona, colore } oppure null se annulli.
+ */
+async function chiediCategoria(titoloFinestra, partenza) {
+  const icone = ICONE.includes(partenza.icona) ? ICONE : [partenza.icona, ...ICONE];
+  const colori = COLORI.includes(partenza.colore) ? COLORI : [partenza.colore, ...COLORI];
+  const attesa = apriModulo({
+    titolo: titoloFinestra,
+    corpo: `
+      <label class="campo"><span>Nome</span>
+        <input name="nome" required maxlength="40" autocomplete="off" value="${proteggi(partenza.nome)}"></label>
+      <div class="campo"><span>Icona</span>
+        <div class="scelta-griglia" data-per="icona">
+          ${icone.map((i) => `<button type="button" data-valore="${proteggi(i)}" aria-pressed="${i === partenza.icona}">${proteggi(i)}</button>`).join('')}
+        </div></div>
+      <label class="campo"><span>…o scrivi un'altra emoji</span>
+        <input name="icona" required maxlength="12" autocomplete="off" value="${proteggi(partenza.icona)}"></label>
+      <div class="campo"><span>Colore nei grafici</span>
+        <div class="scelta-griglia colori" data-per="colore">
+          ${colori.map((c, i) => `<button type="button" data-valore="${proteggi(c)}" aria-pressed="${c === partenza.colore}"
+            aria-label="Colore ${i + 1}" style="background:${proteggi(c)}"></button>`).join('')}
+        </div>
+        <input type="hidden" name="colore" value="${proteggi(partenza.colore)}"></div>`,
+  });
+
+  // Toccare un'icona o un colore riempie il campo corrispondente
+  const modulo = document.querySelector('dialog[open]:last-of-type form');
+  modulo.addEventListener('click', (evento) => {
+    const scelto = evento.target.closest('[data-valore]');
+    if (!scelto) return;
+    const griglia = scelto.closest('[data-per]');
+    griglia.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === scelto)));
+    modulo.elements[griglia.dataset.per].value = scelto.dataset.valore;
+  });
+
+  const risposta = await attesa;
+  if (!risposta?.nome.trim()) return null;
+  return { nome: risposta.nome.trim(), icona: risposta.icona.trim() || partenza.icona, colore: risposta.colore };
 }
 
 async function nuovaCategoria(categorie, tipo = 'spesa') {
-  const nome = chiediTesto('Nome della nuova categoria:');
-  if (!nome) return false;
-  const icona = chiediTesto('Icona (un\'emoji, es. 🐶). Lascia vuoto per 📁', '') || '📁';
+  const scelta = await chiediCategoria('Nuova categoria', {
+    nome: '', icona: '📁', colore: COLORI[categorie.length % COLORI.length],
+  });
+  if (!scelta) return false;
 
   const nuova = {
-    id: creaId(nome, categorie.map((c) => c.id)),
-    nome,
-    icona,
-    colore: COLORI_NUOVE[categorie.length % COLORI_NUOVE.length],
+    id: creaId(scelta.nome, categorie.map((c) => c.id)),
+    ...scelta,
     ordine: Math.max(0, ...categorie.map((c) => c.ordine)) + 1,
     tipo,
     nascosta: false,
     sottocategorie: [],
   };
   await salva('categorie', nuova);
-  mostraAvviso(`Categoria "${nome}" aggiunta`);
+  aperta = nuova.id;
+  mostraAvviso(`Categoria "${nuova.nome}" aggiunta`);
   return true;
 }
 
 async function modificaCategoria(categoria) {
-  const nome = chiediTesto('Nuovo nome:', categoria.nome);
-  if (!nome) return false;
-  const icona = chiediTesto('Icona (emoji):', categoria.icona) || categoria.icona;
-  await salva('categorie', { ...categoria, nome, icona });
+  const scelta = await chiediCategoria('Modifica categoria', categoria);
+  if (!scelta) return false;
+  await salva('categorie', { ...categoria, ...scelta });
   return true;
 }
 
@@ -178,11 +218,17 @@ async function cambiaVisibilita(categoria) {
 async function eliminaCategoria(categoria) {
   const quante = await contaSpesePerCategoria(categoria.id);
   if (quante > 0) {
-    alert(`"${categoria.nome}" è usata da ${quante} spes${quante === 1 ? 'a' : 'e'}.\n\n`
-      + 'Per non perdere lo storico non si può eliminare: puoi però nasconderla.');
+    await informa(`"${categoria.nome}" è in uso`, `La usano ${quante} moviment${quante === 1 ? 'o' : 'i'}: `
+      + 'per non perdere lo storico non si può eliminare. Puoi però nasconderla.');
     return false;
   }
-  if (!confirm(`Eliminare la categoria "${categoria.nome}"?`)) return false;
+  const ricorrenza = (await leggiTutti('ricorrenze')).find((r) => r.categoriaId === categoria.id);
+  if (ricorrenza) {
+    await informa(`"${categoria.nome}" è in uso`, `La usa la ricorrenza "${ricorrenza.nome}": cambiale prima categoria.`);
+    return false;
+  }
+  const ok = await chiediConferma({ titolo: `Eliminare "${categoria.nome}"?`, conferma: 'Elimina', pericolo: true });
+  if (!ok) return false;
   await elimina('categorie', categoria.id);
   mostraAvviso('Categoria eliminata');
   return true;
@@ -205,7 +251,7 @@ async function sposta(categorie, categoria, direzione) {
 }
 
 async function aggiungiSottocategoria(categoria) {
-  const nome = chiediTesto(`Nuova sottocategoria di "${categoria.nome}":`);
+  const nome = await chiediTesto({ titolo: `Nuova sottocategoria di ${categoria.nome}`, etichetta: 'Nome' });
   if (!nome) return false;
   const id = creaId(nome, categoria.sottocategorie.map((s) => s.id));
   const sottocategorie = [...categoria.sottocategorie, { id, nome, nascosta: false }];
@@ -222,7 +268,7 @@ function aggiornaSotto(categoria, sotto, modifiche) {
 }
 
 async function rinominaSottocategoria(categoria, sotto) {
-  const nome = chiediTesto('Nuovo nome:', sotto.nome);
+  const nome = await chiediTesto({ titolo: 'Rinomina sottocategoria', etichetta: 'Nome', valore: sotto.nome });
   if (!nome) return false;
   await aggiornaSotto(categoria, sotto, { nome });
   return true;
@@ -237,11 +283,12 @@ async function eliminaSottocategoria(categoria, sotto) {
   const spese = await spesePerCategoria(categoria.id);
   const quante = spese.filter((s) => s.sottocategoriaId === sotto.id).length;
   if (quante > 0) {
-    alert(`"${sotto.nome}" è usata da ${quante} spes${quante === 1 ? 'a' : 'e'}.\n\n`
-      + 'Per non perdere lo storico non si può eliminare: puoi però nasconderla.');
+    await informa(`"${sotto.nome}" è in uso`, `La usano ${quante} moviment${quante === 1 ? 'o' : 'i'}: `
+      + 'per non perdere lo storico non si può eliminare. Puoi però nasconderla.');
     return false;
   }
-  if (!confirm(`Eliminare la sottocategoria "${sotto.nome}"?`)) return false;
+  const ok = await chiediConferma({ titolo: `Eliminare "${sotto.nome}"?`, conferma: 'Elimina', pericolo: true });
+  if (!ok) return false;
   const sottocategorie = categoria.sottocategorie.filter((s) => s.id !== sotto.id);
   await salva('categorie', { ...categoria, sottocategorie });
   return true;

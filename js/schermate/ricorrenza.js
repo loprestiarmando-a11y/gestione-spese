@@ -9,6 +9,7 @@ import { leggi, salva, elimina } from '../db.js';
 import { caricaCategorie } from '../servizi/categorie.js';
 import { FREQUENZE, MODELLI, creaSpeseAutomatiche } from '../servizi/ricorrenze.js';
 import { METODI_PAGAMENTO, TIPI_MOVIMENTO, tipoDi } from '../dati-iniziali.js';
+import { chiediConferma } from '../componenti.js';
 import {
   oggi, leggiImporto, centesimiInTesto, proteggi, mostraAvviso,
 } from '../utils.js';
@@ -17,6 +18,7 @@ export function titolo(parametri) {
   return parametri.id ? 'Modifica ricorrenza' : 'Nuova ricorrenza';
 }
 export const sezione = 'altro';
+export const indietro = '#/ricorrenze';
 
 const PREAVVISI = [[0, 'Il giorno stesso'], [1, '1 giorno prima'], [3, '3 giorni prima'],
   [7, '1 settimana prima'], [15, '15 giorni prima'], [30, '1 mese prima']];
@@ -43,8 +45,6 @@ export async function disegna(contenitore, parametri) {
   </optgroup>`).join('');
 
   contenitore.innerHTML = `
-    <p><a href="#/ricorrenze" class="link-indietro">‹ Spese ricorrenti</a></p>
-
     ${esistente ? '' : `
       <section class="scheda">
         <h2>Parti da un modello</h2>
@@ -62,9 +62,9 @@ export async function disegna(contenitore, parametri) {
         <fieldset class="campo scelta-tipo">
           <legend>Tipo</legend>
           <label><input type="radio" name="tipo" value="automatica" ${r.tipo === 'automatica' ? 'checked' : ''}>
-            <strong>⚙️ Automatica</strong> — importo fisso, l'app registra la spesa da sola (es. mutuo)</label>
+            <span><strong>Automatica</strong>Importo fisso: l'app la registra da sola (es. mutuo)</span></label>
           <label><input type="radio" name="tipo" value="promemoria" ${r.tipo === 'promemoria' ? 'checked' : ''}>
-            <strong>🔔 Promemoria</strong> — importo variabile, te la ricorda e la registri tu (es. bollette)</label>
+            <span><strong>Promemoria</strong>Importo variabile: te la ricorda e la registri tu (es. bollette)</span></label>
         </fieldset>
 
         <label class="campo"><span id="etichetta-importo">Importo</span>
@@ -107,8 +107,8 @@ export async function disegna(contenitore, parametri) {
       </details>
 
       <p class="errore" id="errore-ricorrenza" hidden></p>
-      <button type="submit" class="pulsante pulsante-principale">Salva</button>
-      ${esistente ? '<button type="button" id="elimina" class="pulsante pulsante-pericolo" style="width:100%">Elimina ricorrenza</button>' : ''}
+      ${esistente ? '<button type="button" id="elimina" class="pulsante pulsante-pericolo largo">Elimina ricorrenza</button>' : ''}
+      <div class="barra-salva"><button type="submit" class="pulsante pulsante-principale">Salva</button></div>
     </form>
   `;
 
@@ -173,7 +173,11 @@ export async function disegna(contenitore, parametri) {
 
     // Se automatica con scadenza già passata, avvisiamo: verranno create le spese arretrate
     if (tipo === 'automatica' && campi.prossimaScadenza.value < oggi()
-        && !confirm('La scadenza è nel passato: l\'app creerà subito le spese arretrate fino a oggi. Continuare?')) {
+        && !(await chiediConferma({
+          titolo: 'La scadenza è nel passato',
+          testo: 'L\'app registrerà subito tutte le spese arretrate fino a oggi.',
+          conferma: 'Registra le arretrate',
+        }))) {
       return undefined;
     }
 
@@ -196,15 +200,20 @@ export async function disegna(contenitore, parametri) {
 
     // Crea subito eventuali spese automatiche già scadute
     const create = await creaSpeseAutomatiche();
-    mostraAvviso(create ? `Salvata ✓ · create ${create} spese automatiche` : 'Ricorrenza salvata ✓');
+    mostraAvviso(create ? `Salvata, con ${create} moviment${create === 1 ? 'o' : 'i'} arretrat${create === 1 ? 'o' : 'i'}` : 'Ricorrenza salvata');
     location.hash = '#/ricorrenze';
     return undefined;
   });
 
   contenitore.querySelector('#elimina')?.addEventListener('click', async () => {
-    if (!confirm(`Eliminare la ricorrenza "${esistente.nome}"?\nLe spese già registrate restano.`)) return;
     await elimina('ricorrenze', esistente.id);
-    mostraAvviso('Ricorrenza eliminata');
+    mostraAvviso('Ricorrenza eliminata', {
+      azione: 'Annulla',
+      alTocco: async () => {
+        await salva('ricorrenze', esistente);
+        window.dispatchEvent(new Event('dati-cambiati'));
+      },
+    });
     location.hash = '#/ricorrenze';
   });
 }

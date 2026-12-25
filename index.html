@@ -18,7 +18,7 @@
   <title>Gestione Spese</title>
 
   <!-- Colore della barra del browser sul telefono -->
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#eef2f0">
 
   <!-- INSTALLAZIONE COME APP (PWA) -->
   <link rel="manifest" href="manifest.webmanifest">
@@ -30,13 +30,19 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Spese">
 
+  <!-- Tema chiaro/scuro: prima di tutto, per non far lampeggiare la pagina -->
+  <script src="js/tema.js"></script>
+
   <!-- Foglio di stile: tutto l'aspetto grafico è qui -->
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 
-  <!-- INTESTAZIONE: mostra il titolo della schermata attuale -->
+  <!-- INTESTAZIONE: freccia "indietro" (quando serve) e titolo -->
   <header class="intestazione">
+    <button type="button" id="indietro" class="pulsante-icona" aria-label="Indietro" hidden>
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+    </button>
     <h1 id="titolo-schermata">Gestione Spese</h1>
   </header>
 
@@ -49,24 +55,25 @@
        Ogni link porta a un indirizzo "#/nome" che app.js riconosce. -->
   <nav class="barra-nav" aria-label="Navigazione principale">
     <a href="#/home" data-schermata="home">
-      <span class="icona" aria-hidden="true">🏠</span>
-      <span class="etichetta">Home</span>
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span>Home</span>
     </a>
     <a href="#/storico" data-schermata="storico">
-      <span class="icona" aria-hidden="true">📋</span>
-      <span class="etichetta">Storico</span>
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h.01"/> <path d="M3 12h.01"/> <path d="M3 19h.01"/> <path d="M8 5h13"/> <path d="M8 12h13"/> <path d="M8 19h13"/></svg>
+      <span>Storico</span>
     </a>
-    <!-- Il pulsante centrale "+" è più grande: è l'azione più usata -->
-    <a href="#/nuova" data-schermata="nuova" class="pulsante-aggiungi" aria-label="Nuova spesa">
-      <span class="icona" aria-hidden="true">＋</span>
+    <!-- Il pulsante centrale "+" è colorato: è l'azione più usata -->
+    <a href="#/nuova" data-schermata="nuova" class="pulsante-aggiungi" aria-label="Aggiungi un movimento">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/> <path d="M12 5v14"/></svg>
+      <span>Aggiungi</span>
     </a>
     <a href="#/riepiloghi" data-schermata="riepiloghi">
-      <span class="icona" aria-hidden="true">📊</span>
-      <span class="etichetta">Riepiloghi</span>
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21v-6"/> <path d="M12 21V3"/> <path d="M19 21V9"/></svg>
+      <span>Riepiloghi</span>
     </a>
     <a href="#/altro" data-schermata="altro">
-      <span class="icona" aria-hidden="true">⚙️</span>
-      <span class="etichetta">Altro</span>
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 17H5"/> <path d="M19 7h-9"/> <circle cx="17" cy="17" r="3"/> <circle cx="7" cy="7" r="3"/></svg>
+      <span>Altro</span>
     </a>
   </nav>
 

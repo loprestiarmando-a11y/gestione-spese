@@ -24,7 +24,7 @@
    finché non controlli e premi "Salva".
    ========================================================== */
 
-import { leggi, leggiTutti, salva, elimina, confrontaSpeseRecentiPrima } from '../db.js';
+import { leggi, leggiTutti, salva, salvaInsieme, elimina, confrontaSpeseRecentiPrima } from '../db.js';
 import { caricaCategorie } from '../servizi/categorie.js';
 import {
   preparaAllegato, salvaAllegato, leggiAllegato, eliminaAllegato,
@@ -35,8 +35,9 @@ import {
   METODI_PAGAMENTO, METODO_PREDEFINITO, TIPI_MOVIMENTO, tipoDi,
 } from '../dati-iniziali.js';
 import { apriFinestra } from '../componenti.js';
+import { icona } from '../icone.js';
 import {
-  oggi, leggiImporto, centesimiInTesto, proteggi, mostraAvviso, formattaData,
+  oggi, dataInTesto, leggiImporto, centesimiInTesto, proteggi, mostraAvviso, formattaData, formattaEuro, tornaIndietro,
 } from '../utils.js';
 
 // Il titolo cambia in base a cosa stiamo facendo
@@ -61,6 +62,11 @@ function nomeTipo(tipo) {
 
 // Nella barra in basso resta acceso il pulsante "+"
 export const sezione = 'nuova';
+
+// Freccia "indietro" in modifica, copia e pagamento di una scadenza
+export function indietro(parametri) {
+  return parametri.id || parametri.copia || parametri.ricorrenza ? '#/home' : null;
+}
 
 
 export async function disegna(contenitore, parametri) {
@@ -140,6 +146,11 @@ export async function disegna(contenitore, parametri) {
     tutteLeSpese.map((s) => s.fornitore).filter(Boolean),
   )].sort();
 
+  // Descrizioni già usate, dalla più recente
+  const descrizioniUsate = [...new Set(
+    [...tutteLeSpese].sort(confrontaSpeseRecentiPrima).map((s) => s.descrizione).filter(Boolean),
+  )].slice(0, 100);
+
   // Apriamo "Altri dettagli" se contiene già qualche valore
   const dettagliPieni = Boolean(
     valori.fornitore || valori.note || valori.periodoDal || valori.periodoAl
@@ -153,13 +164,13 @@ export async function disegna(contenitore, parametri) {
     <form id="modulo-spesa" class="modulo" novalidate>
 
       ${ricorrenza ? `
-        <p class="nota-info">🔁 Scadenza <strong>${proteggi(ricorrenza.nome)}</strong>
-          del ${formattaData(ricorrenza.prossimaScadenza)}. Controlla l'importo e salva.</p>` : ''}
+        <p class="nota-info">${icona('ricorrenze')} <span>Scadenza <strong>${proteggi(ricorrenza.nome)}</strong>
+          del ${formattaData(ricorrenza.prossimaScadenza)}. Controlla l'importo e salva.</span></p>` : ''}
 
       <!-- TIPO: spesa, entrata o investimento -->
       <div class="linguette" role="group" aria-label="Tipo di movimento">
         ${TIPI_MOVIMENTO.map((t) => `
-          <button type="button" data-tipo="${t.id}">${t.icona} ${t.nome}</button>`).join('')}
+          <button type="button" data-tipo="${t.id}">${t.nome}</button>`).join('')}
       </div>
 
       <!-- IMPORTO: grande, in alto, la prima cosa da scrivere -->
@@ -184,15 +195,23 @@ export async function disegna(contenitore, parametri) {
       <!-- DATA E DESCRIZIONE -->
       <div class="scheda">
         <label class="campo">
+          <span>Descrizione</span>
+          <input type="text" id="descrizione" name="descrizione" list="elenco-descrizioni" autocomplete="off"
+                 placeholder="es. Spesa settimanale"
+                 value="${proteggi(valori.descrizione)}">
+          <datalist id="elenco-descrizioni">
+            ${descrizioniUsate.map((d) => `<option value="${proteggi(d)}">`).join('')}
+          </datalist>
+        </label>
+        <label class="campo">
           <span>Data</span>
           <input type="date" id="data" name="data" required value="${proteggi(valori.data)}">
         </label>
-        <label class="campo">
-          <span>Descrizione</span>
-          <input type="text" id="descrizione" name="descrizione"
-                 placeholder="es. Spesa settimanale"
-                 value="${proteggi(valori.descrizione)}">
-        </label>
+        <div class="chips" id="date-veloci">
+          <button type="button" class="chip" data-giorno="0">Oggi</button>
+          <button type="button" class="chip" data-giorno="-1">Ieri</button>
+          <button type="button" class="chip" data-giorno="-2">L'altro ieri</button>
+        </div>
       </div>
 
       <!-- ALLEGATO: foto dello scontrino o PDF della bolletta -->
@@ -244,14 +263,16 @@ export async function disegna(contenitore, parametri) {
 
       <p id="errore-modulo" class="errore" role="alert" hidden></p>
 
-      <button type="submit" class="pulsante pulsante-principale" id="pulsante-salva"></button>
-
       ${spesa ? `
-        <div class="riga-pulsanti">
-          <button type="button" id="annulla" class="pulsante">Annulla</button>
-          <a href="#/nuova?copia=${spesa.id}" class="pulsante">⧉ Duplica</a>
-          <button type="button" id="elimina" class="pulsante pulsante-pericolo">Elimina</button>
+        <div class="riga-pulsanti esterni">
+          <a href="#/nuova?copia=${spesa.id}" class="pulsante">${icona('copia')} Duplica</a>
+          <button type="button" id="elimina" class="pulsante pulsante-pericolo">${icona('cestino')} Elimina</button>
         </div>` : ''}
+
+      <div class="barra-salva">
+        ${spesa || ricorrenza ? '' : '<button type="submit" class="pulsante" name="ancora" id="salva-ancora">Salva e<br>aggiungi altro</button>'}
+        <button type="submit" class="pulsante pulsante-principale" id="pulsante-salva"></button>
+      </div>
     </form>
   `;
 
@@ -347,13 +368,15 @@ export async function disegna(contenitore, parametri) {
   disegnaCategorie();
 
   /**
-   * Se scrivi un fornitore già usato e non hai ancora scelto la
-   * categoria, l'app propone quella usata l'ultima volta.
+   * Se scrivi una descrizione o un fornitore già usati e non hai
+   * ancora scelto la categoria, l'app propone quella dell'ultima volta.
+   * @param {'descrizione'|'fornitore'} campo
    */
-  function proponiCategoriaDaFornitore(fornitore) {
-    if (categoriaScelta || !fornitore) return;
+  function proponiCategoria(campo) {
+    const testo = campi[campo].value.trim().toLowerCase();
+    if (categoriaScelta || !testo) return;
     const precedente = tutteLeSpese
-      .filter((s) => s.fornitore && s.fornitore.toLowerCase() === fornitore.toLowerCase())
+      .filter((s) => tipoDi(s) === tipoAttivo && s[campo]?.toLowerCase() === testo)
       .sort(confrontaSpeseRecentiPrima)[0];
     const categoria = categorie.find((c) => c.id === precedente?.categoriaId);
     if (precedente && categoria && tipoDi(categoria) === tipoAttivo) {
@@ -362,7 +385,24 @@ export async function disegna(contenitore, parametri) {
       aggiornaScelte();
     }
   }
-  campi.fornitore.addEventListener('change', () => proponiCategoriaDaFornitore(campi.fornitore.value.trim()));
+  campi.fornitore.addEventListener('change', () => proponiCategoria('fornitore'));
+  campi.descrizione.addEventListener('change', () => proponiCategoria('descrizione'));
+
+  // "Oggi", "Ieri", "L'altro ieri"
+  const dataVeloce = (giorni) => dataInTesto(new Date(Date.now() + giorni * 86_400_000));
+  function aggiornaDateVeloci() {
+    contenitore.querySelectorAll('[data-giorno]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(dataVeloce(Number(b.dataset.giorno)) === campi.data.value));
+    });
+  }
+  contenitore.querySelector('#date-veloci').addEventListener('click', (evento) => {
+    const giorno = evento.target.closest('[data-giorno]')?.dataset.giorno;
+    if (giorno === undefined) return;
+    campi.data.value = dataVeloce(Number(giorno));
+    aggiornaDateVeloci();
+  });
+  campi.data.addEventListener('change', aggiornaDateVeloci);
+  aggiornaDateVeloci();
 
 
   /* ---------- 4. Allegato ---------- */
@@ -376,26 +416,25 @@ export async function disegna(contenitore, parametri) {
     if (!mostrato) {
       boxAllegato.innerHTML = `
         <div class="riga-pulsanti">
-          <button type="button" class="pulsante" data-azione="foto">📷 Foto scontrino</button>
-          <button type="button" class="pulsante" data-azione="documento">📄 PDF o file</button>
+          <button type="button" class="pulsante" data-azione="foto">${icona('foto')} Foto</button>
+          <button type="button" class="pulsante" data-azione="documento">${icona('documento')} PDF o file</button>
         </div>
         <p class="aiuto">Facoltativo. Dopo averlo scelto potrai far leggere i dati all'app.</p>`;
       return;
     }
 
-    const icona = mostrato.tipo.startsWith('image/') ? '🖼️' : '📄';
     boxAllegato.innerHTML = `
       <div class="riga-allegato">
-        <span class="icona" aria-hidden="true">${icona}</span>
+        ${icona(mostrato.tipo.startsWith('image/') ? 'immagine' : 'documento')}
         <span class="testi">
           <span class="titolo">${proteggi(mostrato.nome)}</span>
           <span class="dettaglio">${formattaDimensione(mostrato.dimensione)}${allegatoNuovo ? ' · da salvare' : ''}</span>
         </span>
-        <button type="button" class="pulsante-icona" data-azione="vedi" title="Vedi" aria-label="Vedi allegato">👁</button>
-        <button type="button" class="pulsante-icona" data-azione="rimuovi" title="Rimuovi" aria-label="Rimuovi allegato">🗑</button>
+        <button type="button" class="pulsante-icona" data-azione="vedi" title="Vedi" aria-label="Vedi allegato">${icona('occhio')}</button>
+        <button type="button" class="pulsante-icona" data-azione="rimuovi" title="Rimuovi" aria-label="Rimuovi allegato">${icona('cestino')}</button>
       </div>
       <button type="button" class="pulsante pulsante-lettura" data-azione="leggi">
-        ✨ Leggi i dati dal documento
+        ${icona('scintille')} Leggi i dati dal documento
       </button>`;
   }
 
@@ -466,11 +505,11 @@ export async function disegna(contenitore, parametri) {
       });
     } catch (errore) {
       console.error(errore);
-      finestra.remove();
+      finestra.close();
       mostraAvviso('Lettura non riuscita: compila i campi a mano');
       return;
     }
-    finestra.remove();
+    finestra.close();
     applicaRisultato(risultato);
   }
 
@@ -486,6 +525,7 @@ export async function disegna(contenitore, parametri) {
 
     imposta(campi.importo, r.importo ? centesimiInTesto(r.importo) : '');
     imposta(campi.data, r.data);
+    aggiornaDateVeloci();
     imposta(campi.fornitore, r.fornitore);
     imposta(campi.periodoDal, r.periodoDal);
     imposta(campi.periodoAl, r.periodoAl);
@@ -526,11 +566,16 @@ export async function disegna(contenitore, parametri) {
   function mostraErrore(testo) {
     boxErrore.textContent = testo;
     boxErrore.hidden = false;
+    boxErrore.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
+
+  let salvataggioInCorso = false; // un doppio tocco non deve salvare due volte
 
   modulo.addEventListener('submit', async (evento) => {
     evento.preventDefault(); // impedisce al browser di ricaricare la pagina
+    if (salvataggioInCorso) return;
     boxErrore.hidden = true;
+    const aggiungiAltro = evento.submitter?.id === 'salva-ancora';
 
     const importo = leggiImporto(campi.importo.value);
 
@@ -554,6 +599,7 @@ export async function disegna(contenitore, parametri) {
       return;
     }
 
+    salvataggioInCorso = true;
     const adesso = new Date().toISOString();
     const dati = {
       ...(spesa || { creataIl: adesso }), // in modifica teniamo id e data di creazione
@@ -590,27 +636,48 @@ export async function disegna(contenitore, parametri) {
       if (ricorrenza) await segnaComePagata(ricorrenza);
     } catch (errore) {
       console.error(errore);
+      salvataggioInCorso = false;
       mostraErrore(`Salvataggio non riuscito: ${errore.message}`);
       return;
     }
 
+    if (spesa) {
+      mostraAvviso('Modifiche salvate');
+      tornaIndietro();
+      return;
+    }
     const nome = nomeTipo(tipoAttivo);
-    mostraAvviso(spesa ? 'Modifiche salvate ✓' : `${nome.charAt(0).toUpperCase()}${nome.slice(1)} salvat${tipoAttivo === 'investimento' ? 'o' : 'a'} ✓`);
+    mostraAvviso(`${nome.charAt(0).toUpperCase()}${nome.slice(1)} di ${formattaEuro(importo)} salvat${tipoAttivo === 'investimento' ? 'o' : 'a'}`);
+    if (aggiungiAltro) {
+      // Modulo pulito, stesso tipo: comodo per registrare più scontrini di fila
+      await disegna(contenitore, { tipo: tipoAttivo });
+      window.scrollTo(0, 0);
+      contenitore.querySelector('#importo').focus();
+      return;
+    }
     location.hash = '#/home';
   });
 
 
-  /* ---------- 7. Annulla ed Elimina (solo in modifica) ---------- */
+  /* ---------- 7. Elimina (solo in modifica) ---------- */
 
-  if (spesa) {
-    contenitore.querySelector('#annulla').addEventListener('click', () => history.back());
-
-    contenitore.querySelector('#elimina').addEventListener('click', async () => {
-      if (!confirm('Eliminare definitivamente questo movimento (e il suo allegato)?')) return;
-      if (spesa.allegatoId) await eliminaAllegato(spesa.allegatoId);
-      await elimina('spese', spesa.id);
-      mostraAvviso('Eliminato');
-      location.hash = '#/home';
+  // Niente "sei sicuro?": si elimina subito, ma per qualche secondo
+  // si può annullare e torna tutto com'era, allegato compreso
+  contenitore.querySelector('#elimina')?.addEventListener('click', async () => {
+    const allegato = spesa.allegatoId ? await leggiAllegato(spesa.allegatoId) : null;
+    if (allegato) await eliminaAllegato(allegato.id);
+    await elimina('spese', spesa.id);
+    mostraAvviso('Movimento eliminato', {
+      azione: 'Annulla',
+      alTocco: async () => {
+        await salvaInsieme([['spese', spesa], ...(allegato ? [['allegati', allegato]] : [])]);
+        window.dispatchEvent(new Event('dati-cambiati'));
+      },
     });
-  }
+    tornaIndietro();
+  });
+
+  // Sul computer il cursore è già nell'importo (sul telefono coprirebbe
+  // subito mezzo schermo con la tastiera)
+  if (!spesa && window.matchMedia('(pointer: fine)').matches) setTimeout(() => campi.importo.focus());
 }

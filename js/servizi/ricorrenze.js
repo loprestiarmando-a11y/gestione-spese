@@ -22,7 +22,7 @@
      mostra nella Home; tocchi "Registra" e inserisci l'importo.
    ========================================================== */
 
-import { leggiTutti, salva } from '../db.js';
+import { leggiTutti, salva, salvaInsieme } from '../db.js';
 import { tipoDi } from '../dati-iniziali.js';
 import { oggi, aggiungiMesi, giorniTra, dataInTesto } from '../utils.js';
 
@@ -79,6 +79,7 @@ export async function creaSpeseAutomatiche() {
     if (!originale.attiva || originale.tipo !== 'automatica' || !originale.importo) continue;
 
     const r = { ...originale };
+    const daSalvare = [];
     // "while": se sono passate più scadenze, le crea tutte
     while (r.attiva && r.prossimaScadenza <= dataDiOggi) {
       if (eConclusa(r, r.prossimaScadenza)) {
@@ -86,7 +87,7 @@ export async function creaSpeseAutomatiche() {
         break;
       }
       const adesso = new Date().toISOString();
-      await salva('spese', {
+      daSalvare.push(['spese', {
         data: r.prossimaScadenza,
         importo: r.importo,
         // spesa, entrata o investimento: lo dice la categoria
@@ -102,14 +103,16 @@ export async function creaSpeseAutomatiche() {
         ricorrenzaId: r.id,
         creataIl: adesso,
         modificataIl: adesso,
-      });
-      create += 1;
+      }]);
       r.prossimaScadenza = scadenzaSuccessiva(r);
       if (eConclusa(r, r.prossimaScadenza)) r.attiva = false;
     }
 
     if (r.prossimaScadenza !== originale.prossimaScadenza || r.attiva !== originale.attiva) {
-      await salva('ricorrenze', r);
+      // Spese e nuova scadenza insieme: se l'app viene chiusa a metà,
+      // alla riapertura non si creano doppioni
+      await salvaInsieme([...daSalvare, ['ricorrenze', r]]);
+      create += daSalvare.length;
     }
   }
   return create;

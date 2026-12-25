@@ -14,11 +14,18 @@
 const formatoEuro = new Intl.NumberFormat('it-IT', {
   style: 'currency',
   currency: 'EUR',
+  useGrouping: 'always', // 1.250,00 € (di suo l'italiano scriverebbe 1250,00 €)
 });
 
 /** 1250 → "12,50 €" */
 export function formattaEuro(centesimi) {
   return formatoEuro.format((centesimi || 0) / 100);
+}
+
+/** 125049 → "1.250 €": senza centesimi, per le cifre indicative */
+export function formattaEuroTondo(centesimi) {
+  const euro = Math.round((centesimi || 0) / 100);
+  return `${euro.toLocaleString('it-IT', { useGrouping: 'always' })}\u00a0€`;
 }
 
 /** 1250 → "12,50" (senza simbolo, per riempire i campi del modulo) */
@@ -28,7 +35,7 @@ export function centesimiInTesto(centesimi) {
 
 /**
  * Legge l'importo scritto dall'utente e lo trasforma in centesimi.
- * Accetta: "12,50"  "12.50"  "1.234,56"  "€ 8"  "8,5"
+ * Accetta: "12,50"  "12.50"  "1.234,56"  "€ 8"  "8,5"  "1.250"
  * Restituisce null se il testo non è un importo valido.
  */
 export function leggiImporto(testo) {
@@ -38,6 +45,9 @@ export function leggiImporto(testo) {
   if (pulito.includes(',')) {
     // Formato italiano: i punti sono separatori delle migliaia
     pulito = pulito.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(pulito)) {
+    // "1.250" → milleduecentocinquanta: tre cifre dopo il punto = migliaia
+    pulito = pulito.replace(/\./g, '');
   }
 
   // Deve essere: cifre, eventualmente punto e 1-2 decimali
@@ -122,6 +132,20 @@ export function formattaData(testo) {
   });
 }
 
+/** "Oggi", "Ieri" oppure "lun 21 dicembre" */
+export function nomeGiorno(testo, dataDiOggi = oggi()) {
+  const distanza = giorniTra(testo, dataDiOggi);
+  if (distanza === 0) return 'Oggi';
+  if (distanza === 1) return 'Ieri';
+  return testoInData(testo).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'long' });
+}
+
+/** Come formattaData, ma senza l'anno se è quello in corso: "2 dic" */
+export function formattaDataBreve(testo) {
+  if (testo.slice(0, 4) !== oggi().slice(0, 4)) return formattaData(testo);
+  return testoInData(testo).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+}
+
 /** Nome del mese con l'anno: "dicembre 2026" */
 export function nomeMese(data = new Date()) {
   return data.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
@@ -150,16 +174,41 @@ export function proteggi(testo) {
 
 /**
  * Mostra per qualche secondo un messaggio in basso.
- * Esempio: mostraAvviso('Spesa salvata ✓')
+ * Esempio: mostraAvviso('Spesa salvata')
+ *
+ * Può avere un pulsante, per esempio per tornare sui propri passi:
+ *   mostraAvviso('Eliminata', { azione: 'Annulla', alTocco: ripristina })
+ * In quel caso resta visibile più a lungo.
  */
-export function mostraAvviso(testo) {
+export function mostraAvviso(testo, { azione, alTocco } = {}) {
+  document.querySelector('.avviso')?.remove(); // uno alla volta
   const avviso = document.createElement('div');
   avviso.className = 'avviso';
   avviso.setAttribute('role', 'status');
   avviso.textContent = testo;
+
+  if (azione) {
+    const pulsante = document.createElement('button');
+    pulsante.type = 'button';
+    pulsante.textContent = azione;
+    pulsante.addEventListener('click', () => { avviso.remove(); alTocco(); });
+    avviso.appendChild(pulsante);
+  }
   document.body.appendChild(avviso);
 
-  // Dopo 2,5 secondi sparisce dolcemente e viene rimosso
-  setTimeout(() => avviso.classList.add('in-uscita'), 2500);
-  setTimeout(() => avviso.remove(), 3000);
+  const durata = azione ? 7000 : 3000;
+  setTimeout(() => avviso.classList.add('in-uscita'), durata);
+  setTimeout(() => avviso.remove(), durata + 400);
+}
+
+
+/* ---------- Tornare indietro ---------- */
+
+/**
+ * Torna alla schermata da cui si è arrivati (es. lo Storico con i
+ * suoi filtri). Se l'app è stata aperta direttamente qui, va a "ripiego".
+ */
+export function tornaIndietro(ripiego = '#/home') {
+  if (history.state?.passo > 0) history.back();
+  else location.hash = ripiego;
 }

@@ -4,13 +4,14 @@
 
 import {
   pinImpostato, pinValido, impostaPin, verificaPin, rimuoviPin,
-  minutiRiblocco,
+  minutiRiblocco, impostaMinutiRiblocco,
 } from '../servizi/blocco.js';
-import { salvaImpostazione } from '../db.js';
+import { chiediTesto } from '../componenti.js';
 import { mostraAvviso } from '../utils.js';
 
 export const titolo = 'Codice di blocco';
 export const sezione = 'altro';
+export const indietro = '#/altro';
 
 const SCELTE_MINUTI = [
   [0, 'Subito'], [1, 'Dopo 1 minuto'], [2, 'Dopo 2 minuti'],
@@ -23,11 +24,8 @@ export async function disegna(contenitore) {
   const minuti = await minutiRiblocco();
 
   contenitore.innerHTML = `
-    <p><a href="#/altro" class="link-indietro">‹ Altro</a></p>
-
     <section class="scheda">
-      <h2>🔒 Stato</h2>
-      <p><strong>${attivo ? 'Codice attivo' : 'Nessun codice impostato'}</strong></p>
+      <h2>${attivo ? 'Il codice è attivo' : 'Nessun codice impostato'}</h2>
       <p class="aiuto">Il codice protegge l'app se qualcuno prende in mano il telefono già sbloccato.
         Il codice non viene salvato: l'app conserva solo una sua "impronta" cifrata.</p>
     </section>
@@ -47,7 +45,7 @@ export async function disegna(contenitore) {
 
     ${attivo ? `
       <section class="scheda modulo">
-        <h2>⏱ Quando richiederlo</h2>
+        <h2>Quando richiederlo</h2>
         <label class="campo"><span>Se l'app resta in sottofondo, richiedi il codice:</span>
           <select id="minuti">
             ${SCELTE_MINUTI.map(([v, t]) => `<option value="${v}" ${v === minuti ? 'selected' : ''}>${t}</option>`).join('')}
@@ -57,10 +55,10 @@ export async function disegna(contenitore) {
 
       <section class="scheda">
         <h2>Togli il codice</h2>
-        <button type="button" class="pulsante pulsante-pericolo" id="rimuovi" style="width:100%">Rimuovi codice</button>
+        <button type="button" class="pulsante pulsante-pericolo largo" id="rimuovi">Rimuovi codice</button>
       </section>` : ''}
 
-    <p class="aiuto">⚠️ Se dimentichi il codice non si può recuperare: dovrai cancellare i dati
+    <p class="aiuto">Se dimentichi il codice non si può recuperare: dovrai cancellare i dati
       e ripristinare l'ultimo backup. Fai backup regolari!</p>
   `;
 
@@ -77,22 +75,24 @@ export async function disegna(contenitore) {
     if (nuovo.value !== ripeti.value) return mostraErrore('I due codici non coincidono');
 
     await impostaPin(nuovo.value);
-    mostraAvviso('Codice salvato ✓');
+    mostraAvviso('Codice salvato');
     await disegna(contenitore);
     return undefined;
   });
 
   if (attivo) {
     contenitore.querySelector('#minuti').addEventListener('change', async (e) => {
-      await salvaImpostazione('minuti-riblocco', Number(e.target.value));
+      await impostaMinutiRiblocco(Number(e.target.value));
       mostraAvviso('Impostazione salvata');
     });
 
     contenitore.querySelector('#rimuovi').addEventListener('click', async () => {
-      const codice = prompt('Per togliere il codice, inserisci il codice attuale:');
+      const codice = await chiediTesto({
+        titolo: 'Togliere il codice?', etichetta: 'Codice attuale', tipo: 'password', conferma: 'Togli', pericolo: true,
+      });
       if (codice === null) return;
       if (!(await verificaPin(codice))) {
-        alert('Codice errato');
+        mostraAvviso('Codice errato');
         return;
       }
       await rimuoviPin();

@@ -46,12 +46,18 @@ versione alla prima apertura con internet (a volte serve chiuderla e riaprirla).
 | Entrate (stipendio, bonus…) e investimenti (es. PAC 200 €/mese) | ＋ → linguette Spesa / Entrata / Investimento |
 | Bilancio del mese: entrate − spese − investito = rimasto | Home e Riepiloghi |
 | Confronti dello stipendio tra mesi e anni | Riepiloghi → Anno / Andamento |
+| Budget mensile, totale e per categoria: quanto resta, e quanto al giorno | Altro → Budget mensile (si vede nella Home) |
+| Ritmo del mese e previsione di quanto spenderai a fine mese | Home |
+| Ripetere con due tocchi i movimenti che inserisci spesso | Home, sotto il riquadro verde |
+| Categorie fuori dal solito (confronto con la media dei 3 mesi prima) | Riepiloghi → Mese |
+| Tema chiaro, scuro o automatico | Altro → Aspetto |
+| Scorciatoie da tastiera sul PC: `N` nuova spesa, `/` cerca | Ovunque |
 | Allegare foto o PDF, e farne leggere i dati | ＋ → "Scontrino o documento" → "✨ Leggi i dati" |
 | Storico con ricerca e filtri | Storico |
 | Totali, grafici e confronti (mese, anno, andamento) | Riepiloghi |
-| Spese ricorrenti (automatiche o promemoria) | Altro → Spese ricorrenti |
-| Avvisi nel Calendario dell'iPhone (file .ics) | Altro → Spese ricorrenti → Esporta nel Calendario |
-| Categorie e sottocategorie modificabili | Altro → Categorie |
+| Spese ricorrenti (automatiche o promemoria) | Altro → Ricorrenze e scadenze |
+| Avvisi nel Calendario dell'iPhone (file .ics) | Altro → Ricorrenze e scadenze → Esporta nel Calendario |
+| Categorie e sottocategorie modificabili (nome, icona, colore) | Altro → Categorie |
 | Backup JSON, ripristino, CSV per Excel | Altro → Backup |
 | Codice di blocco (PIN) | Altro → Codice di blocco |
 
@@ -64,14 +70,18 @@ versione alla prima apertura con internet (a volte serve chiuderla e riaprirla).
 | `sw.js` | Service worker: fa funzionare l'app offline |
 | `css/style.css` | Aspetto grafico (prima il telefono, poi il PC; tema chiaro/scuro) |
 | `icons/` | Icone dell'app |
-| `lib/` | Librerie esterne, **da non modificare**: pdf.js (lettura PDF) e Tesseract.js (OCR) |
+| `lib/` | Librerie esterne, **da non modificare**: pdf.js (lettura PDF), Tesseract.js (OCR), carattere dei titoli |
 | `js/app.js` | Avvio, sblocco, spese automatiche, navigazione tra le schermate |
+| `js/tema.js` | Tema chiaro/scuro |
+| `js/icone.js` | Le icone di pulsanti e menu |
 | `js/db.js` | Il database (IndexedDB): tutte le letture e i salvataggi |
 | `js/dati-iniziali.js` | Categorie di partenza e metodi di pagamento |
 | `js/utils.js` | Funzioni comuni: importi, date, messaggi |
 | `js/componenti.js` | Pezzi di interfaccia riusati (riga spesa, finestra) |
 | `js/schermate/` | Un file per ogni schermata |
 | `js/servizi/` | La "logica": allegati, backup, blocco, ricorrenze, calendario, grafici, lettura |
+| `js/servizi/budget.js` | Budget, previsione di fine mese, movimenti frequenti, scostamenti |
+| `test/` | Prove automatiche dei calcoli: `node --test test/calcoli.test.js` (facoltative, serve Node.js) |
 | `js/servizi/analisi-testo.js` | Le regole che trovano importo, data, fornitore nei documenti. **Qui aggiungi i tuoi fornitori** (elenco `FORNITORI_NOTI`) |
 
 ## Dove sono i dati
@@ -88,6 +98,8 @@ Per passarle: Backup su un dispositivo → Ripristina sull'altro.
 
 - [pdf.js](https://mozilla.github.io/pdf.js/) 3.11.174 – Mozilla, licenza Apache 2.0
 - [Tesseract.js](https://tesseract.projectnaptha.com/) 5.1.1 + lingua italiana – licenza Apache 2.0
+- [Lucide](https://lucide.dev/) – icone, licenza ISC
+- [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) – carattere dei titoli, licenza OFL 1.1
 
 ## Stato delle tappe
 
@@ -101,3 +113,4 @@ Per passarle: Backup su un dispositivo → Ripristina sull'altro.
 - [x] Tappa 8 – Riepiloghi e confronti
 - [x] Tappa 9 – Lettura dei PDF
 - [x] Tappa 10 – OCR degli scontrini
+- [x] Tappa 11 – Nuovo aspetto, budget e previsioni

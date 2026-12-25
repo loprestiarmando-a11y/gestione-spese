@@ -136,6 +136,13 @@ export async function leggiFileBackup(file) {
   if (backup.versione > VERSIONE_BACKUP) {
     throw new Error('Il backup è stato creato da una versione più recente dell\'app.');
   }
+  // Un file rovinato sostituirebbe dati buoni con dati inutilizzabili
+  const speseValide = Array.isArray(backup.dati.spese) && backup.dati.spese.every(
+    (s) => Number.isFinite(s?.importo) && /^\d{4}-\d{2}-\d{2}$/.test(s.data),
+  );
+  if (!speseValide || !Array.isArray(backup.dati.categorie)) {
+    throw new Error('Il backup è danneggiato o incompleto: i tuoi dati attuali non sono stati toccati.');
+  }
   return {
     backup,
     riepilogo: {

@@ -18,6 +18,8 @@
    ========================================================== */
 
 import { leggiImpostazione, salvaImpostazione, sostituisciTutto } from '../db.js';
+import { chiediTesto } from '../componenti.js';
+import { icona } from '../icone.js';
 
 const ITERAZIONI = 150_000;           // più alto = più lento da indovinare
 const TENTATIVI_PRIMA_DI_ATTESA = 5;
@@ -26,6 +28,11 @@ export const MINUTI_RIBLOCCO_PREDEFINITI = 2;
 
 let bloccoAperto = false;  // evita di mostrare due blocchi insieme
 let nascostaAlle = null;   // quando l'app è andata in sottofondo
+
+// Copie in memoria: quando l'app va in sottofondo l'iPhone la ferma
+// subito, non c'è il tempo di andare a leggere il database
+let pinAttivo = false;
+let minutiAttesa = MINUTI_RIBLOCCO_PREDEFINITI;
 
 
 /* ---------- Calcolo dell'impronta ---------- */
@@ -60,6 +67,7 @@ export function pinValido(pin) {
 export async function impostaPin(pin) {
   const sale = inEsadecimale(crypto.getRandomValues(new Uint8Array(16)));
   await salvaImpostazione('pin', { sale, impronta: await calcolaImpronta(pin, sale) });
+  pinAttivo = true;
 }
 
 export async function verificaPin(pin) {
@@ -70,10 +78,22 @@ export async function verificaPin(pin) {
 
 export async function rimuoviPin() {
   await salvaImpostazione('pin', null);
+  pinAttivo = false;
 }
 
 export async function minutiRiblocco() {
   return leggiImpostazione('minuti-riblocco', MINUTI_RIBLOCCO_PREDEFINITI);
+}
+
+export async function impostaMinutiRiblocco(minuti) {
+  await salvaImpostazione('minuti-riblocco', minuti);
+  minutiAttesa = minuti;
+}
+
+/** Da chiamare una volta all'avvio, prima di mostrare qualsiasi dato. */
+export async function preparaBlocco() {
+  pinAttivo = await pinImpostato();
+  minutiAttesa = await minutiRiblocco();
 }
 
 
@@ -84,14 +104,14 @@ export async function minutiRiblocco() {
  * aspetta il codice giusto. Se non c'è PIN, termina subito.
  */
 export async function chiediSblocco() {
-  if (bloccoAperto || !(await pinImpostato())) return;
+  if (bloccoAperto || !pinAttivo) return;
   bloccoAperto = true;
 
-  const schermo = document.createElement('div');
+  const schermo = document.createElement('dialog');
   schermo.className = 'schermata-blocco';
   schermo.innerHTML = `
     <form class="riquadro-blocco" autocomplete="off">
-      <div class="lucchetto" aria-hidden="true">🔒</div>
+      <div class="lucchetto">${icona('blocco')}</div>
       <h1>Gestione Spese</h1>
       <label for="pin-sblocco">Inserisci il codice</label>
       <input id="pin-sblocco" type="password" inputmode="numeric" pattern="[0-9]*"
@@ -101,7 +121,11 @@ export async function chiediSblocco() {
       <button type="button" class="pulsante-testo" id="pin-dimenticato">Ho dimenticato il codice</button>
     </form>`;
   document.body.appendChild(schermo);
-  document.body.classList.add('bloccata');
+  // showModal la mette sopra tutto, anche sopra altre finestre aperte.
+  // Il tasto Esc non deve chiuderla: se succede, si riapre.
+  schermo.addEventListener('cancel', (e) => e.preventDefault());
+  schermo.addEventListener('close', () => { if (bloccoAperto) schermo.showModal(); });
+  schermo.showModal();
 
   const campo = schermo.querySelector('#pin-sblocco');
   const errore = schermo.querySelector('#errore-pin');
@@ -141,18 +165,22 @@ export async function chiediSblocco() {
     schermo.querySelector('#pin-dimenticato').addEventListener('click', pinDimenticato);
   });
 
-  schermo.remove();
-  document.body.classList.remove('bloccata');
   bloccoAperto = false;
+  schermo.close();
+  schermo.remove();
 }
 
 /** Unica via d'uscita: cancellare i dati e ripristinare un backup. */
 async function pinDimenticato() {
-  const messaggio = 'Il codice non si può recuperare.\n\n'
-    + 'Puoi CANCELLARE TUTTI I DATI di questo dispositivo e poi ripristinare '
-    + 'il tuo ultimo backup (Altro → Backup → Ripristina).\n\nVuoi cancellare tutto?';
-  if (!confirm(messaggio)) return;
-  if (prompt('Per confermare scrivi CANCELLA') !== 'CANCELLA') return;
+  const parola = await chiediTesto({
+    titolo: 'Il codice non si può recuperare',
+    testo: 'Puoi CANCELLARE TUTTI I DATI di questo dispositivo e poi ripristinare '
+      + 'il tuo ultimo backup (Altro → Backup → Ripristina).',
+    etichetta: 'Per confermare scrivi CANCELLA',
+    conferma: 'Cancella tutto',
+    pericolo: true,
+  });
+  if (parola !== 'CANCELLA') return;
   await sostituisciTutto({});
   location.reload();
 }
@@ -162,18 +190,17 @@ async function pinDimenticato() {
  * rimasta in sottofondo più dei minuti impostati.
  */
 export function attivaRibloccoAutomatico() {
-  document.addEventListener('visibilitychange', async () => {
+  document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       nascostaAlle = Date.now();
       // Nasconde i dati nell'anteprima delle app aperte dell'iPhone
-      if (await pinImpostato()) document.body.classList.add('oscurata');
+      document.body.classList.toggle('oscurata', pinAttivo);
       return;
     }
-    document.body.classList.remove('oscurata');
-    if (nascostaAlle === null) return;
-    const minuti = await minutiRiblocco();
-    const trascorsi = (Date.now() - nascostaAlle) / 60_000;
+    const trascorsi = nascostaAlle === null ? 0 : (Date.now() - nascostaAlle) / 60_000;
+    if (nascostaAlle !== null && trascorsi >= minutiAttesa) chiediSblocco();
     nascostaAlle = null;
-    if (trascorsi >= minuti) await chiediSblocco();
+    // Solo ora che il blocco (se serve) copre lo schermo togliamo la sfocatura
+    document.body.classList.remove('oscurata');
   });
 }

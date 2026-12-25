@@ -20,6 +20,7 @@
 import { leggiTutti } from '../db.js';
 import { formattaEuro, oggi } from '../utils.js';
 import { tipoDi } from '../dati-iniziali.js';
+import { informa } from '../componenti.js';
 import { consegnaFile } from './backup.js';
 
 /** "2026-12-02" → "20261202" (formato date del calendario) */
@@ -131,7 +132,7 @@ export async function creaCalendario() {
 export async function esportaCalendario() {
   const { testo, quante } = await creaCalendario();
   if (!quante) {
-    alert('Non ci sono spese ricorrenti attive da esportare.');
+    await informa('Niente da esportare', 'Non ci sono spese ricorrenti attive.');
     return false;
   }
   return consegnaFile(testo, `scadenze-spese-${oggi()}.ics`, 'text/calendar');

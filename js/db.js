@@ -115,6 +115,23 @@ export function salva(nomeArchivio, oggetto) {
   return operazione(nomeArchivio, 'readwrite', (a) => a.put(oggetto));
 }
 
+/**
+ * Salva più oggetti in un colpo solo: o tutti, o nessuno.
+ * Serve quando salvarne solo una parte farebbe danni.
+ * @param {[string, Object][]} coppie  es. [['spese', {...}], ['ricorrenze', {...}]]
+ */
+export async function salvaInsieme(coppie) {
+  const db = await apriDb();
+  const transazione = db.transaction([...new Set(coppie.map(([nome]) => nome))], 'readwrite');
+  const fine = new Promise((risolvi, rifiuta) => {
+    transazione.oncomplete = risolvi;
+    transazione.onerror = () => rifiuta(transazione.error);
+    transazione.onabort = () => rifiuta(transazione.error);
+  });
+  for (const [nome, oggetto] of coppie) transazione.objectStore(nome).put(oggetto);
+  await fine;
+}
+
 /** Elimina un oggetto dato il suo id. */
 export function elimina(nomeArchivio, id) {
   return operazione(nomeArchivio, 'readwrite', (a) => a.delete(id));

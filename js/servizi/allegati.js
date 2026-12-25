@@ -115,12 +115,7 @@ export function mostraAllegato(allegato) {
       <p class="finestra-titolo">${proteggi(allegato.nome)}</p>
       <img src="${url}" alt="Allegato" class="anteprima-grande">`);
     // Libera la memoria quando la finestra viene chiusa
-    new MutationObserver((_, osservatore) => {
-      if (!document.body.contains(finestra)) {
-        URL.revokeObjectURL(url);
-        osservatore.disconnect();
-      }
-    }).observe(document.body, { childList: true });
+    finestra.addEventListener('close', () => URL.revokeObjectURL(url));
     return;
   }
 
