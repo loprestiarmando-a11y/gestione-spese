@@ -18,6 +18,8 @@
    solo questo file.
    ========================================================== */
 
+import { cancellaBozza } from './servizi/bozza.js';
+
 import { CATEGORIE_INIZIALI, CATEGORIE_ENTRATE_INVESTIMENTI } from './dati-iniziali.js';
 
 const NOME_DB = 'gestione-spese';
@@ -119,16 +121,48 @@ export function salva(nomeArchivio, oggetto) {
  * Salva più oggetti in un colpo solo: o tutti, o nessuno.
  * Serve quando salvarne solo una parte farebbe danni.
  * @param {[string, Object][]} coppie  es. [['spese', {...}], ['ricorrenze', {...}]]
+ * @param {[string, number][]} daEliminare        es. [['allegati', 7]]
  */
-export async function salvaInsieme(coppie) {
+export async function salvaInsieme(coppie, daEliminare = []) {
   const db = await apriDb();
-  const transazione = db.transaction([...new Set(coppie.map(([nome]) => nome))], 'readwrite');
+  const transazione = db.transaction([...new Set([...coppie, ...daEliminare].map(([nome]) => nome))], 'readwrite');
   const fine = new Promise((risolvi, rifiuta) => {
     transazione.oncomplete = risolvi;
     transazione.onerror = () => rifiuta(transazione.error);
     transazione.onabort = () => rifiuta(transazione.error);
   });
   for (const [nome, oggetto] of coppie) transazione.objectStore(nome).put(oggetto);
+  for (const [nome, id] of daEliminare) transazione.objectStore(nome).delete(id);
+  await fine;
+}
+
+/**
+ * Salva un movimento con tutto quello che lo riguarda, in un colpo
+ * solo: se qualcosa non riesce (es. memoria piena) resta tutto com'era.
+ * @param {Object} spesa
+ * @param {Object|null} opzioni.allegatoNuovo      da salvare e collegare
+ * @param {number|null} opzioni.allegatoDaTogliere id di quello sostituito
+ * @param {Object|null} opzioni.ricorrenza         già spostata in avanti
+ */
+export async function salvaMovimento(spesa, { allegatoNuovo, allegatoDaTogliere, ricorrenza } = {}) {
+  const db = await apriDb();
+  const transazione = db.transaction(['spese', 'allegati', 'ricorrenze'], 'readwrite');
+  const fine = new Promise((risolvi, rifiuta) => {
+    transazione.oncomplete = risolvi;
+    transazione.onerror = () => rifiuta(transazione.error);
+    transazione.onabort = () => rifiuta(transazione.error);
+  });
+  const spese = transazione.objectStore('spese');
+  const allegati = transazione.objectStore('allegati');
+  if (allegatoNuovo) {
+    // L'id dell'allegato lo assegna il database: solo dopo salviamo la spesa
+    const richiesta = allegati.add(allegatoNuovo);
+    richiesta.onsuccess = () => spese.put({ ...spesa, allegatoId: richiesta.result });
+  } else {
+    spese.put(spesa);
+  }
+  if (allegatoDaTogliere) allegati.delete(allegatoDaTogliere);
+  if (ricorrenza) transazione.objectStore('ricorrenze').put(ricorrenza);
   await fine;
 }
 
@@ -190,6 +224,7 @@ export const ARCHIVI = ['spese', 'categorie', 'ricorrenze', 'allegati', 'imposta
  * @param {Object} dati  es. { spese: [...], categorie: [...], ... }
  */
 export async function sostituisciTutto(dati) {
+  cancellaBozza(); // apparteneva ai dati di prima
   const db = await apriDb();
   const transazione = db.transaction(ARCHIVI, 'readwrite');
   const fine = new Promise((risolvi, rifiuta) => {

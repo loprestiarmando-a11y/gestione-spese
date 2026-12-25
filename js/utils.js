@@ -202,7 +202,16 @@ export function mostraAvviso(testo, { azione, alTocco } = {}) {
 }
 
 
-/* ---------- Tornare indietro ---------- */
+/* ---------- Passare da una schermata all'altra ---------- */
+
+/**
+ * Va a un'altra schermata TOGLIENDO quella attuale dalla cronologia:
+ * dopo un salvataggio, "indietro" non deve riaprire il modulo già usato.
+ */
+export function sostituisciSchermata(indirizzo) {
+  history.replaceState(history.state, '', indirizzo);
+  window.dispatchEvent(new CustomEvent('dati-cambiati', { detail: { altezza: 0 } }));
+}
 
 /**
  * Torna alla schermata da cui si è arrivati (es. lo Storico con i

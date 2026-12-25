@@ -97,6 +97,25 @@ export async function preparaBlocco() {
 }
 
 
+/* ---------- Tentativi sbagliati ---------- */
+
+function leggiErrori() {
+  try {
+    const salvati = JSON.parse(localStorage.getItem('errori-pin'));
+    // Se l'orologio è stato spostato, mai più dell'attesa prevista
+    if (salvati) return { ...salvati, finoA: Math.min(salvati.finoA, Date.now() + SECONDI_ATTESA * 1000) };
+  } catch { /* memoria non disponibile */ }
+  return { quanti: 0, finoA: 0 };
+}
+
+function scriviErrori(errori) {
+  try {
+    if (errori) localStorage.setItem('errori-pin', JSON.stringify(errori));
+    else localStorage.removeItem('errori-pin');
+  } catch { /* memoria non disponibile */ }
+}
+
+
 /* ---------- Schermata di blocco ---------- */
 
 /**
@@ -132,30 +151,38 @@ export async function chiediSblocco() {
   const pulsante = schermo.querySelector('button[type=submit]');
   setTimeout(() => campo.focus(), 100);
 
-  let tentativiSbagliati = 0;
+  /** Dopo troppi errori si aspetta, anche se l'app viene chiusa e riaperta. */
+  function attendi() {
+    const mancano = leggiErrori().finoA - Date.now();
+    pulsante.disabled = mancano > 0;
+    errore.hidden = mancano <= 0;
+    if (mancano <= 0) return;
+    errore.textContent = `Troppi tentativi: aspetta ${Math.ceil(mancano / 1000)} secondi.`;
+    setTimeout(attendi, 1000);
+  }
+  attendi();
 
   await new Promise((sbloccato) => {
     schermo.querySelector('form').addEventListener('submit', async (evento) => {
       evento.preventDefault();
+      if (pulsante.disabled) return;
       pulsante.disabled = true;
       const corretto = await verificaPin(campo.value);
       campo.value = '';
 
       if (corretto) {
+        scriviErrori(null);
         sbloccato();
         return;
       }
 
-      tentativiSbagliati += 1;
-      errore.hidden = false;
-      if (tentativiSbagliati >= TENTATIVI_PRIMA_DI_ATTESA) {
-        errore.textContent = `Troppi tentativi: aspetta ${SECONDI_ATTESA} secondi.`;
-        setTimeout(() => {
-          tentativiSbagliati = 0;
-          errore.hidden = true;
-          pulsante.disabled = false;
-        }, SECONDI_ATTESA * 1000);
+      const quanti = leggiErrori().quanti + 1;
+      if (quanti >= TENTATIVI_PRIMA_DI_ATTESA) {
+        scriviErrori({ quanti: 0, finoA: Date.now() + SECONDI_ATTESA * 1000 });
+        attendi();
       } else {
+        scriviErrori({ quanti, finoA: 0 });
+        errore.hidden = false;
         errore.textContent = 'Codice errato';
         pulsante.disabled = false;
         campo.focus();

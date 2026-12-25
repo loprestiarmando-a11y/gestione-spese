@@ -190,7 +190,10 @@ export async function disegna(contenitore, parametri) {
       sottocategoriaId: campi.sottocategoriaId.value || null,
       frequenza: Number(campi.frequenza.value),
       prossimaScadenza: campi.prossimaScadenza.value,
-      giorno: Number(campi.prossimaScadenza.value.slice(8, 10)),
+      // Se la data non è cambiata teniamo il giorno di prima: una scadenza del 31
+      // che a febbraio cade il 28 deve poi tornare al 31
+      giorno: esistente?.giorno && campi.prossimaScadenza.value === esistente.prossimaScadenza
+        ? esistente.giorno : Number(campi.prossimaScadenza.value.slice(8, 10)),
       preavviso: Number(campi.preavviso.value),
       fornitore: campi.fornitore.value.trim(),
       metodo: campi.metodo.value,

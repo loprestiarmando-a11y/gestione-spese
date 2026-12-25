@@ -9,7 +9,8 @@
    - graficoCiambella: torta con il buco (es. spese per categoria)
 
    Toccando (o passando sopra con il mouse) una colonna, i valori
-   esatti compaiono nella riga sotto il grafico.
+   esatti compaiono nella riga sotto il grafico. Con la tastiera:
+   ci si sposta sul grafico e si usano le frecce destra e sinistra.
    ========================================================== */
 
 import { proteggi, formattaEuro, formattaEuroTondo } from '../utils.js';
@@ -55,14 +56,29 @@ function legenda(serie) {
     </div>` : '';
 }
 
-function figura(descrizione, disegno, serie) {
+function figura(descrizione, disegno, serie, numeri = '') {
   return `
     <figure class="figura">
       ${legenda(serie)}
-      <svg viewBox="0 0 ${LARGHEZZA} ${ALTEZZA}" class="grafico" role="img"
-           aria-label="${proteggi(descrizione)}">${disegno}</svg>
-      <figcaption class="lettura">Tocca il grafico per leggere i valori</figcaption>
+      <svg viewBox="0 0 ${LARGHEZZA} ${ALTEZZA}" class="grafico" role="img" tabindex="0"
+           aria-label="${proteggi(descrizione)}. Usa le frecce per leggere i valori">${disegno}</svg>
+      <figcaption class="lettura" aria-live="polite">Tocca il grafico per leggere i valori</figcaption>
+      ${numeri}
     </figure>`;
+}
+
+/** Gli stessi valori del grafico in una tabella, chiusa finché non serve. */
+function tabellaNumeri(etichette, serie) {
+  return `
+    <details class="numeri">
+      <summary>Vedi i numeri</summary>
+      <table class="tabella">
+        <thead><tr><th>Mese</th>${serie.map((s) => `<th>${proteggi(s.nome)}</th>`).join('')}</tr></thead>
+        <tbody>${etichette.map((e, i) => `
+          <tr><td>${proteggi(e)}</td>${serie.map((s) => `<td>${formattaEuroTondo(s.valori[i] || 0)}</td>`).join('')}</tr>`).join('')}
+        </tbody>
+      </table>
+    </details>`;
 }
 
 /** Barra con gli angoli arrotondati solo in cima. */
@@ -80,8 +96,9 @@ function barra(x, h, larghezza, classe) {
  * @param {string[]} opzioni.etichette   es. ['gen', 'feb', ...]
  * @param {{nome:string, valori:number[], classe:string}[]} opzioni.serie
  *        valori in centesimi; classe = 'serie-attuale' o 'serie-precedente'
+ * @param {boolean} [opzioni.conTabella]  aggiunge "Vedi i numeri"
  */
-export function graficoBarre({ descrizione = 'Grafico a barre', etichette, serie }) {
+export function graficoBarre({ descrizione, etichette, serie, conTabella = true }) {
   const massimo = massimoTondo(Math.max(0, ...serie.flatMap((s) => s.valori)));
   const gruppo = AREA_L / etichette.length;
   const larghezzaBarra = Math.min(24, Math.max(2, (gruppo * 0.72) / serie.length));
@@ -98,7 +115,7 @@ export function graficoBarre({ descrizione = 'Grafico a barre', etichette, serie
             class="testo-asse">${proteggi(etichetta)}</text></g>`;
   }).join('');
 
-  return figura(descrizione, griglia(massimo) + colonne, serie);
+  return figura(descrizione, griglia(massimo) + colonne, serie, conTabella ? tabellaNumeri(etichette, serie) : '');
 }
 
 /**
@@ -187,16 +204,31 @@ export function graficoCiambella(segmenti) {
     </svg>`;
 }
 
-/** Mostra i valori della colonna toccata. Vale per tutti i grafici. */
-function leggiColonna(evento) {
-  const zonaToccata = evento.target.closest?.('.zona');
+/** Mostra i valori di una colonna. Vale per tutti i grafici. */
+function mostraColonna(zonaToccata) {
   if (!zonaToccata) return;
   const figuraToccata = zonaToccata.closest('.figura');
   figuraToccata.querySelector('.zona.scelta')?.classList.remove('scelta');
   zonaToccata.classList.add('scelta');
   figuraToccata.querySelector('.lettura').textContent = zonaToccata.dataset.lettura;
 }
+function leggiColonna(evento) {
+  mostraColonna(evento.target.closest?.('.zona'));
+}
+
+/** Frecce destra e sinistra sul grafico scelto con la tastiera. */
+function frecce(evento) {
+  const passo = { ArrowRight: 1, ArrowLeft: -1 }[evento.key];
+  const grafico = evento.target.closest?.('.figura .grafico');
+  if (!passo || !grafico) return;
+  evento.preventDefault();
+  const zone = [...grafico.querySelectorAll('.zona')];
+  const attuale = zone.findIndex((z) => z.classList.contains('scelta'));
+  mostraColonna(zone[Math.max(0, Math.min(zone.length - 1, attuale + passo))]);
+}
+
 if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', frecce);
   document.addEventListener('pointerover', leggiColonna);
   document.addEventListener('click', leggiColonna);
 }

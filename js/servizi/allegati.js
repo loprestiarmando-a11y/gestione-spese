@@ -10,7 +10,7 @@
    restando ben leggibili. I PDF restano originali.
    ========================================================== */
 
-import { leggi, salva, elimina } from '../db.js';
+import { leggi } from '../db.js';
 import { apriFinestra } from '../componenti.js';
 import { proteggi } from '../utils.js';
 
@@ -88,19 +88,13 @@ export async function preparaAllegato(file) {
   };
 }
 
-/** Salva un allegato preparato e restituisce il suo id. */
-export function salvaAllegato({ nome, tipo, blob, dimensione }) {
-  return salva('allegati', {
-    nome, tipo, blob, dimensione, creatoIl: new Date().toISOString(),
-  });
+/** La parte di un allegato preparato che va scritta nel database. */
+export function datiAllegato({ nome, tipo, blob, dimensione }) {
+  return { nome, tipo, blob, dimensione, creatoIl: new Date().toISOString() };
 }
 
 export function leggiAllegato(id) {
   return leggi('allegati', id);
-}
-
-export function eliminaAllegato(id) {
-  return elimina('allegati', id);
 }
 
 /**

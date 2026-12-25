@@ -69,7 +69,12 @@ export async function disegna(contenitore, parametri = {}) {
       dal: parametri.dal || '',
       al: parametri.al || '',
     });
+    righeMostrate = RIGHE_PER_VOLTA;
   }
+
+  // Valgono una volta sola: se poi li cambi e torni qui da un movimento,
+  // non devono ricomparire quelli scritti nell'indirizzo
+  if (Object.keys(parametri).length) history.replaceState(history.state, '', '#/storico');
 
   contenitore.innerHTML = `
     <div class="cerca">
@@ -132,10 +137,10 @@ export async function disegna(contenitore, parametri = {}) {
     const dove = [
       spesa.descrizione, spesa.fornitore, spesa.note, spesa.metodo,
       categoria?.nome, nomeSottocategoria(categoria, spesa.sottocategoriaId),
-      centesimiInTesto(spesa.importo),
-    ].join(' ').toLowerCase();
+      centesimiInTesto(spesa.importo), formattaEuro(spesa.importo), // "1950,00" e "1.950,00"
+    ].join(' ');
     // Tutte le parole cercate devono essere presenti
-    return cerca.split(/\s+/).every((parola) => dove.includes(parola));
+    return cerca.split(/\s+/).every((parola) => senzaAccenti(dove).includes(parola));
   }
 
   /** Applica i filtri e ridisegna solo l'elenco (non i campi). */
@@ -148,7 +153,7 @@ export async function disegna(contenitore, parametri = {}) {
     const intervallo = filtri.periodo === 'personalizzato'
       ? { dal: filtri.dal || '0000-01-01', al: filtri.al || '9999-12-31' }
       : intervalloPeriodo(filtri.periodo);
-    const cerca = filtri.testo.trim().toLowerCase();
+    const cerca = senzaAccenti(filtri.testo.trim());
 
     const trovate = spese.filter((s) =>
       (!intervallo || (s.data >= intervallo.dal && s.data <= intervallo.al))
@@ -246,6 +251,11 @@ export async function disegna(contenitore, parametri = {}) {
   aggiornaSottocategorie();
   aggiornaRisultati();
   if (parametri.cerca) setTimeout(() => $('#ricerca').focus());
+}
+
+/** Minuscolo e senza accenti: "caffe" deve trovare "Caffè". */
+function senzaAccenti(testo) {
+  return testo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
 /** Divide i movimenti per mese, mantenendo l'ordine. */

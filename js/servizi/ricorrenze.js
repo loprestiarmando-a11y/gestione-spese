@@ -50,17 +50,33 @@ function eConclusa(ricorrenza, data) {
 }
 
 /**
- * Sposta la ricorrenza alla scadenza successiva (dopo un
+ * La ricorrenza spostata alla scadenza successiva (dopo un
  * pagamento registrato o un "salta"). Se supera la data di
- * fine, la disattiva.
+ * fine, è disattivata. Non salva nulla.
  */
-export async function segnaComePagata(ricorrenza) {
+export function dopoIlPagamento(ricorrenza) {
   const prossima = scadenzaSuccessiva(ricorrenza);
-  await salva('ricorrenze', {
+  return { ...ricorrenza, prossimaScadenza: prossima, attiva: !eConclusa(ricorrenza, prossima) };
+}
+
+export async function segnaComePagata(ricorrenza) {
+  await salva('ricorrenze', dopoIlPagamento(ricorrenza));
+}
+
+/**
+ * Il contrario: elimini il pagamento di una scadenza, quindi la
+ * scadenza torna da pagare. Restituisce la ricorrenza corretta, o
+ * null se nel frattempo è andata avanti (allora non si tocca).
+ */
+export function primaDelPagamento(ricorrenza, scadenza) {
+  if (!ricorrenza || !scadenza) return null;
+  const attesa = scadenzaSuccessiva({ ...ricorrenza, prossimaScadenza: scadenza });
+  if (ricorrenza.prossimaScadenza !== attesa) return null;
+  return {
     ...ricorrenza,
-    prossimaScadenza: prossima,
-    attiva: !eConclusa(ricorrenza, prossima),
-  });
+    prossimaScadenza: scadenza,
+    attiva: ricorrenza.attiva || eConclusa(ricorrenza, attesa),
+  };
 }
 
 /**

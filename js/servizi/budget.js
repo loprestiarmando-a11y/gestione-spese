@@ -25,12 +25,13 @@ export function salvaBudget(budget) {
 
 /**
  * A che punto è un budget.
- * livello: 'ok', 'attento' (dall'85%) oppure 'oltre'
+ * livello: 'ok', 'oltre' (già superato) oppure 'attento': se a fine
+ * mese si prevede di superarlo o, senza previsione, dall'85% in su.
  */
-export function statoBudget(speso, limite) {
+export function statoBudget(speso, limite, previsione = null) {
   const quota = speso / limite;
   let livello = 'ok';
-  if (quota >= 0.85) livello = 'attento';
+  if (previsione === null ? quota >= 0.85 : previsione > limite) livello = 'attento';
   if (speso > limite) livello = 'oltre';
   return { percentuale: Math.round(quota * 100), restano: limite - speso, livello };
 }
@@ -40,13 +41,23 @@ export function giorniRimasti(oggi) {
   return giorniTra(oggi, aggiungiMesi(`${oggi.slice(0, 8)}01`, 1));
 }
 
+/** Quanti giorni ha un mese "AAAA-MM". */
+export function giorniDelMese(mese) {
+  const [a, m] = mese.split('-').map(Number);
+  return new Date(a, m, 0).getDate();
+}
+
 /**
  * I mesi completi (al massimo 3) prima di quello indicato, come
- * "AAAA-MM". Non torna più indietro della prima spesa registrata.
+ * "AAAA-MM". Il mese in cui hai cominciato a usare l'app conta solo
+ * se hai iniziato entro il giorno 5: altrimenti è un mese a metà.
  */
 function mesiPrecedenti(spese, mese) {
   if (!spese.length) return [];
-  const primo = spese.reduce((min, s) => (s.data < min ? s.data : min), '9999').slice(0, 7);
+  const inizio = spese.reduce((min, s) => (s.data < min ? s.data : min), '9999');
+  const primo = Number(inizio.slice(8)) <= 5
+    ? inizio.slice(0, 7)
+    : aggiungiMesi(`${inizio.slice(0, 7)}-01`, 1).slice(0, 7);
   return Array.from({ length: MESI_DI_RIFERIMENTO }, (_, i) => aggiungiMesi(`${mese}-01`, -1 - i).slice(0, 7))
     .filter((m) => m >= primo);
 }
@@ -69,37 +80,80 @@ export function medieMensili(spese, mese) {
 }
 
 /**
- * Quanto spenderai entro fine mese, più o meno:
- *   speso finora + quello che di solito spendi da qui a fine mese
- * "Di solito" = media dei 3 mesi scorsi, contando solo i giorni
- * successivi a oggi. È meglio che moltiplicare la media giornaliera:
- * il mutuo pagato il giorno 1 non viene contato trenta volte.
- * Se le scadenze già note valgono di più della media, vincono loro.
+ * Il quadro delle spese del mese, usato da tutta la Home:
+ *   speso       movimenti fino a oggi
+ *   impegnato   soldi già destinati ma non ancora usciti: movimenti
+ *               con data futura + scadenze da pagare entro fine mese
+ *   previsione  speso + impegnato + quello che di solito spendi da qui
+ *               a fine mese (media dei mesi scorsi); null senza storico
+ *
+ * Perché non moltiplicare la media giornaliera? Il mutuo pagato il
+ * giorno 1 verrebbe contato trenta volte.
+ * Per non contare due volte la stessa cosa, dalle abitudini si tolgono
+ * le voci già impegnate o già pagate (es. la bolletta in scadenza).
  *
  * @param {Object[]} spese       tutte le spese (solo tipo spesa)
  * @param {Object[]} scadenze    ricorrenze attive di tipo spesa
- * @returns {number|null}        centesimi, null se manca lo storico
  */
-export function previsioneFineMese(spese, scadenze, oggi) {
+export function situazioneMese(spese, scadenze, oggi) {
   const mese = oggi.slice(0, 7);
-  const mesi = mesiPrecedenti(spese, mese);
-  if (!mesi.length) return null;
+  const giorno = Number(oggi.slice(8));
+  const ultimo = giorniDelMese(mese);
+  const fineMese = `${mese}-${ultimo}`;
 
-  const giorno = oggi.slice(8);
-  let speso = 0;
-  let restoAbituale = 0;
-  let restoGiaInserito = 0; // movimenti di questo mese con data futura
-  for (const s of spese) {
-    const m = s.data.slice(0, 7);
-    if (m === mese) {
-      if (s.data <= oggi) speso += s.importo;
-      else restoGiaInserito += s.importo;
-    } else if (s.data.slice(8) > giorno && mesi.includes(m)) restoAbituale += s.importo;
+  const delMese = spese.filter((s) => s.data.slice(0, 7) === mese);
+  const futuri = delMese.filter((s) => s.data > oggi);
+  const somma = (elenco) => elenco.reduce((t, s) => t + s.importo, 0);
+  const speso = somma(delMese) - somma(futuri);
+
+  // Le scadenze arretrate possono essere più d'una per la stessa ricorrenza
+  const inArrivo = scadenze.filter((r) => r.prossimaScadenza <= fineMese);
+  let daPagare = 0;
+  for (const r of inArrivo) {
+    for (let d = r.prossimaScadenza; d <= fineMese && !(r.fine && d > r.fine); d = aggiungiMesi(d, r.frequenza, r.giorno)) {
+      daPagare += r.importo || 0;
+    }
   }
-  const note = scadenze
-    .filter((r) => r.importo && r.prossimaScadenza.slice(0, 7) <= mese)
-    .reduce((t, r) => t + r.importo, 0);
-  return speso + Math.max(Math.round(restoAbituale / mesi.length), note + restoGiaInserito);
+  const impegnato = somma(futuri) + daPagare;
+
+  const mesi = mesiPrecedenti(spese, mese);
+  if (!mesi.length) return { speso, impegnato, previsione: null };
+
+  // Voci di cui sappiamo già tutto: non vanno aggiunte anche come "abitudine"
+  const pagate = new Set(delMese.map((s) => s.ricorrenzaId).filter(Boolean));
+  const note = [
+    ...inArrivo.filter((r) => r.importo).map((r) => ({ ...r, nota: r.nome, ricorrenzaId: r.id })),
+    ...futuri.map((s) => ({ ...s, nota: s.descrizione })),
+  ];
+  const giaNota = (s) => pagate.has(s.ricorrenzaId) || note.some((n) => (
+    (n.ricorrenzaId && n.ricorrenzaId === s.ricorrenzaId)
+    || (n.categoriaId === s.categoriaId && (n.sottocategoriaId
+      ? n.sottocategoriaId === s.sottocategoriaId
+      : Boolean(n.nota) && n.nota.toLowerCase() === s.descrizione?.toLowerCase()))));
+
+  let dopoOggi = 0;
+  let nelGiornoDiOggi = 0;
+  for (const s of spese) {
+    if (!mesi.includes(s.data.slice(0, 7)) || giaNota(s)) continue;
+    const g = Math.min(Number(s.data.slice(8)), ultimo); // il 31 in un mese di 30 giorni
+    if (g > giorno) dopoOggi += s.importo;
+    else if (g === giorno) nelGiornoDiOggi += s.importo;
+  }
+  const media = (n) => Math.round(n / mesi.length);
+  // La giornata di oggi non è finita: manca l'abituale meno il già registrato
+  const restoDiOggi = Math.max(0, media(nelGiornoDiOggi) - somma(delMese.filter((s) => s.data === oggi)));
+  return { speso, impegnato, previsione: speso + impegnato + media(dopoOggi) + restoDiOggi };
+}
+
+/** Le categorie usate più spesso negli ultimi 90 giorni (almeno 3 volte). */
+export function categoriePiuUsate(movimenti, oggi, quante = 3) {
+  const volte = {};
+  for (const m of movimenti) {
+    if (m.ricorrenzaId || m.data > oggi || giorniTra(m.data, oggi) > 90) continue;
+    volte[m.categoriaId] = (volte[m.categoriaId] || 0) + 1;
+  }
+  return Object.keys(volte).filter((id) => volte[id] >= 3)
+    .sort((a, b) => volte[b] - volte[a]).slice(0, quante);
 }
 
 /**

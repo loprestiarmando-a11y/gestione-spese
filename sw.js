@@ -5,26 +5,24 @@
    l'app e che le permette di funzionare SENZA INTERNET:
    conserva una copia dei file dell'app (la "cache").
 
-   Strategia:
-   - File dell'app (HTML, CSS, JS): prima prova a scaricare la
-     versione più recente; se non c'è rete usa la copia salvata.
-     Così quando pubblichi una modifica l'app si aggiorna da sola.
-   - Librerie pesanti (cartella lib/: lettura PDF e OCR):
-     usa la copia salvata se c'è (non cambiano mai), altrimenti
-     le scarica e le salva per la volta successiva.
+   COME SI AGGIORNA L'APP
+   I file vengono sempre presi dalla copia salvata, TUTTI dalla
+   stessa: mescolare file vecchi e nuovi bloccherebbe l'app.
+   Intanto, a ogni apertura, si controlla se online è cambiato
+   qualcosa. Se sì, si prepara di nascosto una copia nuova e
+   completa, che entra in uso alla prossima apertura (o subito,
+   toccando "Aggiorna"). Se un solo file non arriva, non cambia
+   niente e si riprova la volta dopo.
+
+   Quindi per pubblicare basta "git push": non c'è nessun numero
+   di versione da cambiare. Solo se AGGIUNGI un file va scritto
+   nell'elenco qui sotto (la prova in test/ controlla che ci sia).
 
    NB: questo file gestisce solo i FILE DELL'APP.
    I tuoi dati (spese, allegati) sono nel database, non qui.
    ========================================================== */
 
-// Cambiando questo nome si forza la ricreazione della cache
-const CACHE = 'gestione-spese-v3';
-
-// Le librerie pesanti (11 MB) stanno a parte: così una nuova versione
-// dell'app non costringe a riscaricarle
-const CACHE_LIB = 'gestione-spese-lib-v1';
-
-// File salvati subito alla prima apertura: il minimo per funzionare offline
+// Tutto quello che serve per funzionare offline
 const FILE_ESSENZIALI = [
   './',
   './index.html',
@@ -46,6 +44,7 @@ const FILE_ESSENZIALI = [
   './js/servizi/ricorrenze.js',
   './js/servizi/calendario.js',
   './js/servizi/grafici.js',
+  './js/servizi/bozza.js',
   './js/servizi/bilancio.js',
   './js/servizi/budget.js',
   './js/servizi/aggiornamenti.js',
@@ -64,39 +63,87 @@ const FILE_ESSENZIALI = [
   './js/schermate/budget.js',
 ];
 
-// Quanto aspettare la rete prima di usare la copia salvata (ms)
-const ATTESA_RETE = 3000;
+const PREFISSO = 'gestione-spese-app-';         // una cache per ogni versione
+const CACHE_STATO = 'gestione-spese-stato';     // quale versione è in uso
+const CACHE_LIB = 'gestione-spese-lib-v1';      // librerie pesanti (11 MB): non cambiano mai
+
+// Mentre si modifica l'app sul PC si vuole vedere subito il risultato
+const IN_SVILUPPO = self.location.hostname === 'localhost';
 
 
-/* ---------- Installazione: salva i file essenziali ---------- */
+/* ---------- Quale copia è in uso ----------
+   "attiva"   = quella usata adesso
+   "prossima" = pronta, entra in uso alla prossima apertura */
+
+async function leggiStato(nome) {
+  const voce = await (await caches.open(CACHE_STATO)).match(`./stato-${nome}`);
+  return voce ? voce.text() : null;
+}
+
+async function scriviStato(nome, valore) {
+  const cache = await caches.open(CACHE_STATO);
+  if (valore) await cache.put(`./stato-${nome}`, new Response(valore));
+  else await cache.delete(`./stato-${nome}`);
+}
+
+/** Scarica tutti i file. Se ne manca anche uno solo, dà errore. */
+function scaricaTutto() {
+  return Promise.all(FILE_ESSENZIALI.map(async (percorso) => {
+    // 'no-cache' = chiedi sempre al sito se il file è cambiato
+    const risposta = await fetch(percorso, { cache: 'no-cache' });
+    if (!risposta.ok) throw new Error(`${percorso}: ${risposta.status}`);
+    return { percorso, risposta };
+  }));
+}
+
+/** Salva i file scaricati in una cache nuova e la mette in attesa. */
+async function preparaProssima(file) {
+  const nome = PREFISSO + Date.now();
+  const cache = await caches.open(nome);
+  await Promise.all(file.map(async ({ percorso, risposta }) => {
+    // Il sito dice al browser di tenersi i file per 10 minuti: subito dopo un
+    // aggiornamento userebbe ancora qualcuno di quelli vecchi. Con "no-store"
+    // li chiede sempre a noi.
+    const copia = new Response(await risposta.blob(), {
+      headers: { 'Content-Type': risposta.headers.get('Content-Type') || '', 'Cache-Control': 'no-store' },
+    });
+    await cache.put(percorso, copia);
+  }));
+  await scriviStato('prossima', nome);
+}
+
+/** Mette in uso la copia in attesa e butta le altre. */
+async function attivaProssima() {
+  const prossima = await leggiStato('prossima');
+  if (!prossima || !(await caches.has(prossima))) return;
+  await scriviStato('attiva', prossima);
+  await scriviStato('prossima', null);
+  const daTenere = [prossima, CACHE_STATO, CACHE_LIB];
+  for (const nome of await caches.keys()) {
+    if (nome.startsWith('gestione-spese-') && !daTenere.includes(nome)) await caches.delete(nome);
+  }
+}
+
+
+/* ---------- Installazione e attivazione ---------- */
+
 self.addEventListener('install', (evento) => {
-  evento.waitUntil(
-    caches.open(CACHE)
-      .then((cache) => cache.addAll(
-        // 'reload' = scarica davvero, senza passare dalla memoria del browser
-        FILE_ESSENZIALI.map((f) => new Request(f, { cache: 'reload' })),
-      ))
-      .then(() => self.skipWaiting()), // attiva subito la nuova versione
-  );
+  evento.waitUntil(scaricaTutto().then(preparaProssima).then(() => self.skipWaiting()));
 });
 
-
-/* ---------- Attivazione: elimina le cache vecchie ---------- */
 self.addEventListener('activate', (evento) => {
-  evento.waitUntil(
-    conservaLibrerie()
-      .then(() => caches.keys())
-      .then((nomi) => Promise.all(nomi.filter((n) => n !== CACHE && n !== CACHE_LIB).map((n) => caches.delete(n))))
-      .then(() => self.clients.claim()),
-  );
+  evento.waitUntil((async () => {
+    await conservaLibrerie();
+    await self.clients.claim();
+    if (await leggiStato('attiva')) await avvisaPagine();
+  })());
 });
 
-
-/** Sposta nella cache dedicata le librerie salvate dalle versioni precedenti. */
+/** Sposta nella cache dedicata le librerie salvate dalle prime versioni dell'app. */
 async function conservaLibrerie() {
   const nuova = await caches.open(CACHE_LIB);
   for (const nome of await caches.keys()) {
-    if (nome === CACHE || nome === CACHE_LIB) continue;
+    if (!/^gestione-spese-v\d+$/.test(nome)) continue;
     const vecchia = await caches.open(nome);
     for (const richiesta of await vecchia.keys()) {
       if (richiesta.url.includes('/lib/')) await nuova.put(richiesta, await vecchia.match(richiesta));
@@ -104,62 +151,91 @@ async function conservaLibrerie() {
   }
 }
 
+async function avvisaPagine() {
+  for (const pagina of await self.clients.matchAll()) pagina.postMessage('nuova-versione');
+}
+
+
+/* ---------- Ricerca di aggiornamenti (la chiede l'app all'avvio) ---------- */
+
+let controlloInCorso = null;
+
+self.addEventListener('message', (evento) => {
+  if (evento.data !== 'controlla-aggiornamenti') return;
+  controlloInCorso ||= controlla().catch(() => {}).finally(() => { controlloInCorso = null; });
+  evento.waitUntil(controlloInCorso);
+});
+
+/** Vero se è cambiato questo stesso file: allora ci pensa la nuova installazione. */
+async function nuovoServiceWorker() {
+  await self.registration.update();
+  return Boolean(self.registration.installing || self.registration.waiting);
+}
+
+async function controlla() {
+  const inUso = await leggiStato('prossima') || await leggiStato('attiva');
+  if (!inUso || await nuovoServiceWorker()) return;
+
+  const cache = await caches.open(inUso);
+  const file = await scaricaTutto();
+  const cambiati = await Promise.all(file.map(async ({ percorso, risposta }) => {
+    const salvata = await cache.match(percorso);
+    if (!salvata) return true;
+    const [a, b] = await Promise.all([salvata.arrayBuffer(), risposta.clone().arrayBuffer()]);
+    const [x, y] = [new Uint8Array(a), new Uint8Array(b)];
+    return x.length !== y.length || x.some((byte, i) => byte !== y[i]);
+  }));
+  if (!cambiati.some(Boolean) || await nuovoServiceWorker()) return;
+  await preparaProssima(file);
+  await avvisaPagine();
+}
+
 
 /* ---------- Ogni richiesta di file passa da qui ---------- */
+
 self.addEventListener('fetch', (evento) => {
   const richiesta = evento.request;
   const url = new URL(richiesta.url);
 
   // Gestiamo solo le letture di file del nostro sito
   if (richiesta.method !== 'GET' || url.origin !== self.location.origin) return;
-
-  if (url.pathname.includes('/lib/')) {
-    evento.respondWith(primaLaCache(richiesta));
-  } else {
-    evento.respondWith(primaLaRete(richiesta));
-  }
+  evento.respondWith(rispondi(richiesta, url));
 });
 
+async function rispondi(richiesta, url) {
+  if (/\/lib\/(pdfjs|tesseract)\//.test(url.pathname)) return libreria(richiesta);
 
-/** Usa la copia salvata; se manca, scarica e salva. */
-async function primaLaCache(richiesta) {
-  const salvata = await caches.match(richiesta);
-  if (salvata) return salvata;
-  const risposta = await fetch(richiesta);
-  if (risposta.ok) {
-    const cache = await caches.open(CACHE_LIB);
-    cache.put(richiesta, risposta.clone());
+  // Si cambia versione solo qui, quando la pagina si apre da capo:
+  // così tutti i file che chiederà dopo sono della stessa versione
+  if (richiesta.mode === 'navigate') await attivaProssima();
+
+  if (IN_SVILUPPO) {
+    try { return await fetch(richiesta, { cache: 'no-cache' }); } catch { /* server spento */ }
   }
-  return risposta;
-}
 
-
-// Se la rete non risponde, per un po' non la aspettiamo più: altrimenti
-// ogni file dell'app costerebbe altri 3 secondi di attesa
-const PAUSA_RETE = 30_000;
-let reteLentaFino = 0;
-
-/** Prova la rete (con un limite di tempo); se fallisce usa la copia. */
-async function primaLaRete(richiesta) {
-  const cache = await caches.open(CACHE);
-  try {
-    if (Date.now() < reteLentaFino) throw new Error('rete lenta');
-    const risposta = await Promise.race([
-      fetch(richiesta),
-      new Promise((_, rifiuta) => setTimeout(() => rifiuta(new Error('rete lenta')), ATTESA_RETE)),
-    ]);
-    if (risposta.ok) cache.put(richiesta, risposta.clone());
-    return risposta;
-  } catch {
-    if (Date.now() >= reteLentaFino) reteLentaFino = Date.now() + PAUSA_RETE;
+  const attiva = await leggiStato('attiva');
+  if (attiva) {
+    const cache = await caches.open(attiva);
     const salvata = await cache.match(richiesta, { ignoreSearch: true })
       // Per la pagina principale, qualunque indirizzo → index.html
       || (richiesta.mode === 'navigate' && await cache.match('./index.html'));
     if (salvata) return salvata;
-    // Mai salvato: ultimo tentativo in rete, senza limiti di tempo
-    try { return await fetch(richiesta); } catch { /* siamo proprio offline */ }
+  }
+  try {
+    return await fetch(richiesta);
+  } catch {
     return new Response('Sei offline e questo file non è ancora salvato.', {
       status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     });
   }
+}
+
+/** Lettura PDF e OCR: usa la copia salvata; se manca, scarica e salva. */
+async function libreria(richiesta) {
+  const cache = await caches.open(CACHE_LIB);
+  const salvata = await cache.match(richiesta);
+  if (salvata) return salvata;
+  const risposta = await fetch(richiesta);
+  if (risposta.ok) await cache.put(richiesta, risposta.clone());
+  return risposta;
 }

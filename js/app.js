@@ -17,7 +17,7 @@ import { preparaDatabase } from './db.js';
 import { proteggi, mostraAvviso, oggi, tornaIndietro } from './utils.js';
 import { preparaBlocco, chiediSblocco, attivaRibloccoAutomatico } from './servizi/blocco.js';
 import { creaSpeseAutomatiche } from './servizi/ricorrenze.js';
-import { attivaModalitaOffline } from './servizi/aggiornamenti.js';
+import { attivaModalitaOffline, cercaAggiornamenti } from './servizi/aggiornamenti.js';
 
 // Ogni schermata vive in un file separato dentro js/schermate/
 import * as home from './schermate/home.js';
@@ -97,7 +97,7 @@ let numeroDisegno = 0; // per ignorare i disegni superati da uno più recente
  * Mostra la schermata indicata dall'indirizzo attuale.
  * Viene chiamata all'avvio e ogni volta che l'indirizzo cambia.
  */
-async function mostraSchermata(altezza = 0) {
+async function mostraSchermata(altezza = 0, { spostaFuoco = false } = {}) {
   numeroDisegno += 1;
   const mioNumero = numeroDisegno;
   const { nome, parametri } = leggiIndirizzo();
@@ -151,6 +151,9 @@ async function mostraSchermata(altezza = 0) {
 
   // 4. In cima alla pagina, o dove eri rimasto se sei tornato indietro
   window.scrollTo(0, altezza);
+
+  // 5. Chi usa la tastiera o un lettore di schermo riparte dal titolo
+  if (spostaFuoco) titolo.focus({ preventScroll: true });
 }
 
 
@@ -177,6 +180,7 @@ async function controllaRicorrenze() {
  */
 async function alRitorno() {
   if (document.visibilityState !== 'visible' || ultimoControllo === oggi()) return;
+  cercaAggiornamenti();
   await controllaRicorrenze();
   if (['home', 'storico', 'riepiloghi', 'ricorrenze'].includes(leggiIndirizzo().nome)) mostraSchermata();
 }
@@ -209,6 +213,7 @@ async function chiediMemoriaPersistente() {
 
 /** Avvio dell'app */
 async function avvia() {
+  window.appAvviata = true; // tutti i file sono arrivati (vedi index.html)
   try {
     await preparaDatabase();
   } catch (errore) {
@@ -238,11 +243,13 @@ async function avvia() {
   history.scrollRestoration = 'manual';
   passoAttuale = history.state?.passo || 0;
   history.replaceState({ passo: passoAttuale }, '');
-  window.addEventListener('hashchange', () => mostraSchermata(aggiornaCronologia()));
+  window.addEventListener('hashchange', () => mostraSchermata(aggiornaCronologia(), { spostaFuoco: true }));
   document.addEventListener('keydown', scorciatoie);
   // Un "Annulla" ha rimesso a posto dei dati: aggiorniamo quello che si vede
-  window.addEventListener('dati-cambiati', () => {
-    if (!['nuova', 'ricorrenza'].includes(leggiIndirizzo().nome)) mostraSchermata(window.scrollY);
+  window.addEventListener('dati-cambiati', (evento) => {
+    if (['nuova', 'ricorrenza'].includes(leggiIndirizzo().nome)) return;
+    // Con un'altezza indicata stiamo aprendo un'altra schermata (vedi utils.js)
+    mostraSchermata(evento.detail?.altezza ?? window.scrollY, { spostaFuoco: Boolean(evento.detail) });
   });
   await mostraSchermata();
 }

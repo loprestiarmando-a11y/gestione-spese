@@ -15,7 +15,9 @@
    Pensato per essere VELOCE dal telefono:
    - obbligatori solo importo e categoria (la data è già oggi);
    - le categorie sono pulsanti grandi da toccare;
-   - i campi meno usati stanno chiusi in "Altri dettagli".
+   - le categorie che usi di più sono le prime;
+   - i campi meno usati stanno chiusi in "Altri dettagli";
+   - quello che scrivi resta come "bozza" se esci senza salvare.
 
    ALLEGATO E LETTURA AUTOMATICA
    Puoi allegare una foto o un PDF. Con "Leggi i dati dal
@@ -24,13 +26,14 @@
    finché non controlli e premi "Salva".
    ========================================================== */
 
-import { leggi, leggiTutti, salva, salvaInsieme, elimina, confrontaSpeseRecentiPrima } from '../db.js';
+import { leggi, leggiTutti, salvaInsieme, salvaMovimento, confrontaSpeseRecentiPrima } from '../db.js';
 import { caricaCategorie } from '../servizi/categorie.js';
 import {
-  preparaAllegato, salvaAllegato, leggiAllegato, eliminaAllegato,
-  mostraAllegato, formattaDimensione,
+  preparaAllegato, datiAllegato, leggiAllegato, mostraAllegato, formattaDimensione,
 } from '../servizi/allegati.js';
-import { segnaComePagata } from '../servizi/ricorrenze.js';
+import { dopoIlPagamento, primaDelPagamento } from '../servizi/ricorrenze.js';
+import { categoriePiuUsate } from '../servizi/budget.js';
+import { leggiBozza, salvaBozza, cancellaBozza } from '../servizi/bozza.js';
 import {
   METODI_PAGAMENTO, METODO_PREDEFINITO, TIPI_MOVIMENTO, tipoDi,
 } from '../dati-iniziali.js';
@@ -38,6 +41,7 @@ import { apriFinestra } from '../componenti.js';
 import { icona } from '../icone.js';
 import {
   oggi, dataInTesto, leggiImporto, centesimiInTesto, proteggi, mostraAvviso, formattaData, formattaEuro, tornaIndietro,
+  sostituisciSchermata,
 } from '../utils.js';
 
 // Il titolo cambia in base a cosa stiamo facendo
@@ -86,7 +90,7 @@ export async function disegna(contenitore, parametri) {
   }
 
   // Valori di partenza del modulo
-  let valori = { data: oggi(), metodo: METODO_PREDEFINITO };
+  let valori = { data: parametri.data || oggi(), metodo: METODO_PREDEFINITO };
 
   if (spesa) {
     valori = spesa;
@@ -94,7 +98,7 @@ export async function disegna(contenitore, parametri) {
     // Duplica: copiamo tutto tranne id, data, allegato e date tecniche
     const originale = await leggi('spese', Number(parametri.copia));
     if (originale) {
-      const { id, allegatoId, creataIl, modificataIl, ricorrenzaId, ...resto } = originale;
+      const { id, allegatoId, creataIl, modificataIl, ricorrenzaId, scadenzaRegistrata, ...resto } = originale;
       valori = { ...resto, data: oggi() };
     }
   }
@@ -162,6 +166,7 @@ export async function disegna(contenitore, parametri) {
 
   contenitore.innerHTML = `
     <form id="modulo-spesa" class="modulo" novalidate>
+      <div id="box-bozza"></div>
 
       ${ricorrenza ? `
         <p class="nota-info">${icona('ricorrenze')} <span>Scadenza <strong>${proteggi(ricorrenza.nome)}</strong>
@@ -182,17 +187,20 @@ export async function disegna(contenitore, parametri) {
                  placeholder="0,00" required
                  value="${valori.importo ? centesimiInTesto(valori.importo) : ''}">
         </div>
+        <div class="riga-data" id="date-veloci">
+          <button type="button" class="chip" data-giorno="0">Oggi</button>
+          <button type="button" class="chip" data-giorno="-1">Ieri</button>
+          <input type="date" id="data" name="data" aria-label="Data" required value="${proteggi(valori.data)}">
+        </div>
       </div>
 
       <!-- CATEGORIA: pulsanti da toccare -->
       <fieldset class="scheda">
         <legend>Categoria</legend>
         <div class="griglia-categorie"></div>
-        <!-- Le sottocategorie compaiono dopo aver scelto la categoria -->
-        <div id="sottocategorie" class="chips"></div>
       </fieldset>
 
-      <!-- DATA E DESCRIZIONE -->
+      <!-- DESCRIZIONE -->
       <div class="scheda">
         <label class="campo">
           <span>Descrizione</span>
@@ -203,15 +211,6 @@ export async function disegna(contenitore, parametri) {
             ${descrizioniUsate.map((d) => `<option value="${proteggi(d)}">`).join('')}
           </datalist>
         </label>
-        <label class="campo">
-          <span>Data</span>
-          <input type="date" id="data" name="data" required value="${proteggi(valori.data)}">
-        </label>
-        <div class="chips" id="date-veloci">
-          <button type="button" class="chip" data-giorno="0">Oggi</button>
-          <button type="button" class="chip" data-giorno="-1">Ieri</button>
-          <button type="button" class="chip" data-giorno="-2">L'altro ieri</button>
-        </div>
       </div>
 
       <!-- ALLEGATO: foto dello scontrino o PDF della bolletta -->
@@ -270,7 +269,7 @@ export async function disegna(contenitore, parametri) {
         </div>` : ''}
 
       <div class="barra-salva">
-        ${spesa || ricorrenza ? '' : '<button type="submit" class="pulsante" name="ancora" id="salva-ancora">Salva e<br>aggiungi altro</button>'}
+        ${spesa || ricorrenza ? '' : '<button type="button" class="pulsante" id="salva-ancora">Salva e<br>aggiungi altro</button>'}
         <button type="submit" class="pulsante pulsante-principale" id="pulsante-salva"></button>
       </div>
     </form>
@@ -281,7 +280,17 @@ export async function disegna(contenitore, parametri) {
 
   const modulo = contenitore.querySelector('#modulo-spesa');
   const campi = modulo.elements;
-  const boxSottocategorie = contenitore.querySelector('#sottocategorie');
+  const griglia = contenitore.querySelector('.griglia-categorie');
+  // Le sottocategorie si aprono dentro la griglia, sotto la categoria scelta
+  const boxSottocategorie = document.createElement('div');
+  boxSottocategorie.id = 'sottocategorie';
+  boxSottocategorie.className = 'chips';
+  boxSottocategorie.setAttribute('role', 'group');
+  boxSottocategorie.setAttribute('aria-label', 'Sottocategoria');
+
+  // Le tre categorie più usate davanti, le altre nel loro ordine
+  const piuUsate = categoriePiuUsate(tutteLeSpese, oggi());
+  const posto = (c) => (piuUsate.includes(c.id) ? piuUsate.indexOf(c.id) : piuUsate.length);
   const boxErrore = contenitore.querySelector('#errore-modulo');
 
   /**
@@ -294,8 +303,8 @@ export async function disegna(contenitore, parametri) {
     });
     const visibili = categorie.filter(
       (c) => tipoDi(c) === tipoAttivo && (!c.nascosta || c.id === categoriaScelta),
-    );
-    contenitore.querySelector('.griglia-categorie').innerHTML = visibili.map((c) => `
+    ).sort((a, b) => posto(a) - posto(b));
+    griglia.innerHTML = visibili.map((c) => `
       <button type="button" class="pulsante-categoria" data-categoria="${proteggi(c.id)}"
               aria-pressed="false" aria-label="${proteggi(c.nome)}">
         <span class="icona" aria-hidden="true">${proteggi(c.icona)}</span>
@@ -332,7 +341,9 @@ export async function disegna(contenitore, parametri) {
     contenitore.querySelectorAll('.pulsante-categoria').forEach((pulsante) => {
       const scelto = pulsante.dataset.categoria === categoriaScelta;
       pulsante.setAttribute('aria-pressed', String(scelto));
+      if (scelto) pulsante.after(boxSottocategorie);
     });
+    if (!categoriaScelta) boxSottocategorie.remove();
 
     const categoria = categorie.find((c) => c.id === categoriaScelta);
     const sottocategorie = categoria
@@ -346,7 +357,7 @@ export async function disegna(contenitore, parametri) {
       </button>`).join('');
   }
 
-  contenitore.querySelector('.griglia-categorie').addEventListener('click', (evento) => {
+  griglia.addEventListener('click', (evento) => {
     const pulsante = evento.target.closest('[data-categoria]');
     if (!pulsante) return;
     if (pulsante.dataset.categoria !== categoriaScelta) {
@@ -354,6 +365,7 @@ export async function disegna(contenitore, parametri) {
       sottocategoriaScelta = null; // cambiando categoria si azzera la sottocategoria
     }
     aggiornaScelte();
+    boxSottocategorie.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // se finisce sotto la barra
   });
 
   // Tocco su una sottocategoria (un secondo tocco la deseleziona)
@@ -388,8 +400,17 @@ export async function disegna(contenitore, parametri) {
   campi.fornitore.addEventListener('change', () => proponiCategoria('fornitore'));
   campi.descrizione.addEventListener('change', () => proponiCategoria('descrizione'));
 
-  // "Oggi", "Ieri", "L'altro ieri"
-  const dataVeloce = (giorni) => dataInTesto(new Date(Date.now() + giorni * 86_400_000));
+  // Importo già compilato: al primo tocco si seleziona tutto, così basta riscriverlo
+  const importoIniziale = campi.importo.value;
+  campi.importo.addEventListener('focus', () => {
+    if (importoIniziale && campi.importo.value === importoIniziale) setTimeout(() => campi.importo.select());
+  });
+
+  // "Oggi", "Ieri"
+  const dataVeloce = (giorni) => {
+    const d = new Date();
+    return dataInTesto(new Date(d.getFullYear(), d.getMonth(), d.getDate() + giorni));
+  };
   function aggiornaDateVeloci() {
     contenitore.querySelectorAll('[data-giorno]').forEach((b) => {
       b.setAttribute('aria-pressed', String(dataVeloce(Number(b.dataset.giorno)) === campi.data.value));
@@ -464,6 +485,7 @@ export async function disegna(contenitore, parametri) {
       mostraAvviso('Impossibile leggere questo file');
     }
     disegnaAllegato();
+    aggiornaBozza();
   }
   campi['file-foto'].addEventListener('change', fileScelto);
   campi['file-documento'].addEventListener('change', fileScelto);
@@ -551,6 +573,7 @@ export async function disegna(contenitore, parametri) {
       r.periodoDal && 'periodo', r.categoriaId && 'categoria',
     ].filter(Boolean);
 
+    aggiornaBozza();
     if (trovati.length) {
       boxErrore.hidden = true;
       mostraAvviso(`Trovati: ${trovati.join(', ')}. Controlla e salva.`);
@@ -571,11 +594,15 @@ export async function disegna(contenitore, parametri) {
 
   let salvataggioInCorso = false; // un doppio tocco non deve salvare due volte
 
-  modulo.addEventListener('submit', async (evento) => {
+  modulo.addEventListener('submit', (evento) => {
     evento.preventDefault(); // impedisce al browser di ricaricare la pagina
+    salvaModulo();
+  });
+  contenitore.querySelector('#salva-ancora')?.addEventListener('click', () => salvaModulo({ aggiungiAltro: true }));
+
+  async function salvaModulo({ aggiungiAltro = false } = {}) {
     if (salvataggioInCorso) return;
     boxErrore.hidden = true;
-    const aggiungiAltro = evento.submitter?.id === 'salva-ancora';
 
     const importo = leggiImporto(campi.importo.value);
 
@@ -616,24 +643,21 @@ export async function disegna(contenitore, parametri) {
       note: campi.note.value.trim(),
       modificataIl: adesso,
     };
-    if (ricorrenza) dati.ricorrenzaId = ricorrenza.id;
+    if (ricorrenza) {
+      dati.ricorrenzaId = ricorrenza.id;
+      dati.scadenzaRegistrata = ricorrenza.prossimaScadenza; // serve se poi lo elimini
+    }
+    // L'allegato attuale va tolto se ne hai scelto un altro o l'hai rimosso
+    const daTogliere = allegatoNuovo || rimuoviAttuale ? spesa?.allegatoId : null;
+    if (daTogliere) dati.allegatoId = null;
 
     try {
-      // Allegato: salviamo il nuovo ed eliminiamo quello sostituito/rimosso
-      const vecchioId = spesa?.allegatoId || null;
-      if (allegatoNuovo) {
-        dati.allegatoId = await salvaAllegato(allegatoNuovo);
-      } else if (rimuoviAttuale) {
-        dati.allegatoId = null;
-      }
-      if (vecchioId && dati.allegatoId !== vecchioId) {
-        await eliminaAllegato(vecchioId);
-      }
-
-      await salva('spese', dati);
-
-      // Se era il pagamento di una scadenza, passiamo alla successiva
-      if (ricorrenza) await segnaComePagata(ricorrenza);
+      await salvaMovimento(dati, {
+        allegatoNuovo: allegatoNuovo && datiAllegato(allegatoNuovo),
+        allegatoDaTogliere: daTogliere,
+        // Se era il pagamento di una scadenza, passiamo alla successiva
+        ricorrenza: ricorrenza && dopoIlPagamento(ricorrenza),
+      });
     } catch (errore) {
       console.error(errore);
       salvataggioInCorso = false;
@@ -641,6 +665,7 @@ export async function disegna(contenitore, parametri) {
       return;
     }
 
+    cancellaBozza();
     if (spesa) {
       mostraAvviso('Modifiche salvate');
       tornaIndietro();
@@ -649,28 +674,80 @@ export async function disegna(contenitore, parametri) {
     const nome = nomeTipo(tipoAttivo);
     mostraAvviso(`${nome.charAt(0).toUpperCase()}${nome.slice(1)} di ${formattaEuro(importo)} salvat${tipoAttivo === 'investimento' ? 'o' : 'a'}`);
     if (aggiungiAltro) {
-      // Modulo pulito, stesso tipo: comodo per registrare più scontrini di fila
-      await disegna(contenitore, { tipo: tipoAttivo });
+      // Modulo pulito, stesso tipo e stessa data: comodo per più scontrini di fila
+      await disegna(contenitore, { tipo: tipoAttivo, data: dati.data });
       window.scrollTo(0, 0);
       contenitore.querySelector('#importo').focus();
       return;
     }
-    location.hash = '#/home';
+    sostituisciSchermata('#/home');
+  }
+
+
+  /* ---------- 7. Bozza: niente si perde se esci senza salvare ---------- */
+
+  const NOMI_CAMPI = ['importo', 'data', 'descrizione', 'fornitore', 'metodo', 'periodoDal', 'periodoAl', 'note'];
+  const chiaveBozza = location.hash;
+  const statoModulo = () => ({
+    campi: Object.fromEntries(NOMI_CAMPI.map((n) => [n, campi[n].value])),
+    tipoAttivo,
+    categoriaScelta,
+    sottocategoriaScelta,
+    allegato: Boolean(allegatoNuovo),
   });
+  const statoIniziale = JSON.stringify(statoModulo());
+
+  function aggiornaBozza() {
+    if (salvataggioInCorso || !modulo.isConnected) return;
+    const attuale = statoModulo();
+    if (JSON.stringify(attuale) === statoIniziale) cancellaBozza(chiaveBozza);
+    else salvaBozza(chiaveBozza, attuale);
+  }
+  for (const tipo of ['input', 'change', 'click']) modulo.addEventListener(tipo, aggiornaBozza);
+
+  const bozza = leggiBozza(chiaveBozza);
+  if (bozza) {
+    for (const n of NOMI_CAMPI) campi[n].value = bozza.campi[n];
+    tipoAttivo = bozza.tipoAttivo;
+    categoriaScelta = categorie.some((c) => c.id === bozza.categoriaScelta) ? bozza.categoriaScelta : null;
+    sottocategoriaScelta = bozza.sottocategoriaScelta;
+    disegnaCategorie();
+    aggiornaDateVeloci();
+    contenitore.querySelector('#box-bozza').innerHTML = `
+      <p class="nota-info"><span class="testi">Hai ritrovato quello che non avevi salvato.${
+        bozza.allegato ? ' Scegli di nuovo la foto o il PDF.' : ''}</span>
+        <button type="button" class="pulsante-testo" id="scarta-bozza">Scarta</button></p>`;
+    contenitore.querySelector('#scarta-bozza').addEventListener('click', (evento) => {
+      evento.stopPropagation(); // il tocco non deve salvare di nuovo la bozza
+      cancellaBozza();
+      disegna(contenitore, parametri);
+    });
+  }
 
 
-  /* ---------- 7. Elimina (solo in modifica) ---------- */
+  /* ---------- 8. Elimina (solo in modifica) ---------- */
 
   // Niente "sei sicuro?": si elimina subito, ma per qualche secondo
   // si può annullare e torna tutto com'era, allegato compreso
   contenitore.querySelector('#elimina')?.addEventListener('click', async () => {
     const allegato = spesa.allegatoId ? await leggiAllegato(spesa.allegatoId) : null;
-    if (allegato) await eliminaAllegato(allegato.id);
-    await elimina('spese', spesa.id);
-    mostraAvviso('Movimento eliminato', {
+    // Se era il pagamento di una scadenza, la scadenza torna da pagare
+    const pagata = spesa.ricorrenzaId ? await leggi('ricorrenze', spesa.ricorrenzaId) : null;
+    const riaperta = primaDelPagamento(pagata, spesa.scadenzaRegistrata);
+    salvataggioInCorso = true; // da qui in poi niente bozze
+    await salvaInsieme(
+      riaperta ? [['ricorrenze', riaperta]] : [],
+      [['spese', spesa.id], ...(allegato ? [['allegati', allegato.id]] : [])],
+    );
+    cancellaBozza();
+    mostraAvviso(riaperta ? 'Eliminato: la scadenza torna da pagare' : 'Movimento eliminato', {
       azione: 'Annulla',
       alTocco: async () => {
-        await salvaInsieme([['spese', spesa], ...(allegato ? [['allegati', allegato]] : [])]);
+        await salvaInsieme([
+          ['spese', spesa],
+          ...(allegato ? [['allegati', allegato]] : []),
+          ...(riaperta ? [['ricorrenze', pagata]] : []),
+        ]);
         window.dispatchEvent(new Event('dati-cambiati'));
       },
     });

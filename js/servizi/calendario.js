@@ -135,5 +135,5 @@ export async function esportaCalendario() {
     await informa('Niente da esportare', 'Non ci sono spese ricorrenti attive.');
     return false;
   }
-  return consegnaFile(testo, `scadenze-spese-${oggi()}.ics`, 'text/calendar');
+  return consegnaFile(new File([testo], `scadenze-spese-${oggi()}.ics`, { type: 'text/calendar' }));
 }

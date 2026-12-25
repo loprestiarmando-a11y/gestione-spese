@@ -43,7 +43,7 @@
     <button type="button" id="indietro" class="pulsante-icona" aria-label="Indietro" hidden>
       <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
     </button>
-    <h1 id="titolo-schermata">Gestione Spese</h1>
+    <h1 id="titolo-schermata" tabindex="-1">Gestione Spese</h1>
   </header>
 
   <!-- CONTENUTO: qui dentro app.js disegna la schermata scelta -->
@@ -76,6 +76,24 @@
       <span>Altro</span>
     </a>
   </nav>
+
+  <!-- Rete di sicurezza: se l'app non parte (es. un file scaricato a metà)
+       lo diciamo, invece di restare su "Caricamento…" per sempre.
+       È JavaScript semplice, qui dentro, perché deve funzionare
+       anche quando tutto il resto non si carica. -->
+  <script>
+    (function () {
+      function nonPartita() {
+        if (window.appAvviata) return;
+        document.getElementById('contenuto').innerHTML = '<div class="scheda" role="alert">'
+          + '<h2>L\'app non si è caricata</h2>'
+          + '<p>I tuoi dati sono al sicuro su questo dispositivo. Di solito basta riprovare.</p>'
+          + '<button type="button" class="pulsante pulsante-principale" onclick="location.reload()">Riprova</button></div>';
+      }
+      window.addEventListener('error', nonPartita, true);
+      setTimeout(nonPartita, 12000);
+    })();
+  </script>
 
   <!-- Avvio dell'app. type="module" permette di dividere il codice
        in più file che si "importano" a vicenda. -->

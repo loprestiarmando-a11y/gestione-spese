@@ -36,14 +36,16 @@
   --testo: #12211e;
   --testo-secondario: #53635e;
   --bordo: #dbe4e0;
+  --bordo-campo: #7d8f88;          /* contorno dei campi da compilare */
+  --serie-spese: #c26a1c;          /* grafici: le spese accanto alle entrate */
   --pericolo: #b3261e;             /* rosso: eliminazioni, spese in aumento */
   --pericolo-tenue: #fbe6e4;
   --entrata: #16793b;
   --investimento: #6d3fd1;
   --attenzione: #8f5600;
   --attenzione-tenue: #fcefd3;
-  --attenzione-piena: #e2a32b;
-  --serie-prima: #a9b8b2;          /* grafici: periodo di confronto */
+  --attenzione-piena: #b0730c;
+  --serie-prima: #7f918a;          /* grafici: periodo di confronto */
 
   /* Il riquadro scuro in cima alla Home */
   --quadro: #0c4f48;
@@ -80,7 +82,9 @@ html[data-tema="scuro"] {
   --attenzione: #f3bd63;
   --attenzione-tenue: #35290f;
   --attenzione-piena: #e2a32b;
-  --serie-prima: #55675f;
+  --serie-prima: #7a8f87;
+  --serie-spese: #e08a3c;
+  --bordo-campo: #6b8078;
   --quadro: #113f39;
 }
 
@@ -106,6 +110,7 @@ body {
 
 [hidden] { display: none !important; }
 
+h1:focus { outline: 0; }           /* lo riceve a ogni cambio di schermata, non si tocca */
 h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
 
 a { color: var(--primario); font-weight: 600; text-underline-offset: 3px; }
@@ -217,7 +222,7 @@ small { color: var(--testo-secondario); font-weight: 400; }
   justify-content: space-between;
   gap: 12px;
 }
-.testata a { font-size: 0.9rem; white-space: nowrap; text-decoration: none; }
+.testata a { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; font-size: 0.9rem; white-space: nowrap; text-decoration: none; }
 
 .vuoto {
   margin: 8px 0;
@@ -311,7 +316,7 @@ small { color: var(--testo-secondario); font-weight: 400; }
 .pulsante:active, .pulsante-icona:active, .chip:active, .pulsante-categoria:active { transform: scale(0.97); }
 
 .pulsante.largo { width: 100%; }
-.pulsante.piccolo { min-height: 40px; padding: 6px 14px; font-size: 0.88rem; }
+.pulsante.piccolo { min-height: 44px; padding: 6px 14px; font-size: 0.88rem; }
 
 .pulsante-principale {
   width: 100%;
@@ -347,7 +352,7 @@ small { color: var(--testo-secondario); font-weight: 400; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 4px 8px;
   border: 0;
   background: none;
@@ -368,7 +373,7 @@ small { color: var(--testo-secondario); font-weight: 400; }
 }
 .linguette button {
   flex: 1 1 auto;
-  min-height: 42px;
+  min-height: 44px;
   padding: 4px 8px;
   border: 0;
   border-radius: 11px;
@@ -389,7 +394,7 @@ html[data-tema="scuro"] .linguette button[aria-pressed="true"] { background: #40
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 15px;
   border: 0;
   border-radius: 999px;
@@ -434,8 +439,14 @@ html[data-tema="scuro"] .linguette button[aria-pressed="true"] { background: #40
   border-radius: 6px;
   background: var(--quadro-solco);
 }
-.misura .pieno { height: 100%; border-radius: 6px; background: #5fdcc7; }
-.misura.attento .pieno { background: var(--attenzione-piena); }
+.misura .pieno { position: relative; height: 100%; border-radius: 6px; background: #5fdcc7; }
+.misura.attento .pieno { background: #f0b544; }
+.misura .impegnato {               /* scadenze e spese future: dietro, più chiaro */
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 6px;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.5) 0 3px, rgba(255, 255, 255, 0.12) 3px 7px);
+}
 .misura.oltre .pieno { background: #ff8f85; }
 .misura .oggi {
   position: absolute;
@@ -456,7 +467,10 @@ html[data-tema="scuro"] .linguette button[aria-pressed="true"] { background: #40
   font-size: 0.92rem;
 }
 .misura .didascalia strong { color: var(--quadro-testo); }
-.misura .didascalia span:last-child { text-align: right; }
+.misura .didascalia span + span { text-align: right; }
+.misura .didascalia + .didascalia { margin-top: 2px; }
+.quadro .previsione { margin: 12px 0 0; color: var(--quadro-tenue); font-size: 0.92rem; }
+.quadro .previsione strong { color: var(--quadro-testo); }
 
 .quadro .conti {
   display: grid;
@@ -469,9 +483,11 @@ html[data-tema="scuro"] .linguette button[aria-pressed="true"] { background: #40
 .quadro .conti dt { color: var(--quadro-tenue); font-size: 0.82rem; }
 .quadro .conti dd { margin: 0; font-weight: 650; white-space: nowrap; }
 .quadro .invito { margin: 16px 0 0; padding: 14px 0; border-top: 1px solid var(--quadro-solco); font-size: 0.92rem; }
+.quadro .invito a { display: inline-block; margin: -11px 0; padding: 11px 0; }
 
 .rapidi { margin: 0 -16px 14px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
 .rapidi::-webkit-scrollbar { display: none; }
+.rapidi h2 { position: sticky; left: 0; margin: 0 0 8px 4px; font-size: 1rem; }
 .rapidi ul { display: flex; gap: 8px; width: max-content; margin: 0; padding: 0; list-style: none; }
 .rapidi .chip { min-height: 46px; background: var(--superficie); }
 
@@ -532,13 +548,13 @@ html[data-tema="scuro"] .linguette button[aria-pressed="true"] { background: #40
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.elenco-scadenze .titolo { font-weight: 600; }
+.elenco-scadenze .titolo { font-weight: 600; overflow-wrap: anywhere; }
 .dettaglio { color: var(--testo-secondario); font-size: 0.85rem; }
 .riga-spesa .importo { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .segno-allegato { display: flex; color: var(--testo-secondario); font-size: 0.8rem; }
 
 .elenco-scadenze .in-ritardo .dettaglio { color: var(--pericolo); font-weight: 600; }
-.azioni-scadenza { display: flex; align-items: center; gap: 2px; }
+.azioni-scadenza { display: flex; align-items: center; gap: 8px; }
 .azioni-scadenza .pulsante-testo { color: var(--testo-secondario); font-size: 0.88rem; }
 
 .nascosta .bollo, .nascosta .testi, .nascosta > .nome { opacity: 0.5; }
@@ -551,7 +567,7 @@ html[data-tema="scuro"] .linguette button[aria-pressed="true"] { background: #40
   width: 100%;
   min-height: 50px;
   padding: 10px 14px 10px 46px;
-  border: 0;
+  border: 1px solid var(--bordo-campo);
   border-radius: 14px;
   background: var(--superficie);
   color: var(--testo);
@@ -637,7 +653,7 @@ html[data-tema="scuro"] .linguette button[aria-pressed="true"] { background: #40
 .tabella td:not(:first-child), .tabella th:not(:first-child) { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .tabella .variazione { display: block; font-size: 0.8rem; }
 .tabella .variazione small { display: block; }
-.tabella a { color: inherit; font-weight: 500; text-decoration-color: var(--bordo); }
+.tabella a { display: inline-block; margin: -9px 0; padding: 12px 0; color: inherit; font-weight: 500; text-decoration-color: var(--bordo); }
 
 .pallino { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; }
 
@@ -657,8 +673,9 @@ html[data-tema="scuro"] .linguette button[aria-pressed="true"] { background: #40
 .serie-precedente { --serie: var(--serie-prima); }
 .serie-entrate { --serie: var(--entrata); }
 .serie-investimenti { --serie: var(--investimento); }
-.serie-spese { --serie: #e08a3c; }
+.serie-spese { --serie: var(--serie-spese); }
 path[class^="serie"] { fill: var(--serie); }
+.linea.serie-precedente { stroke-dasharray: 5 4; }
 .linea { fill: none; stroke: var(--serie); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
 .area { fill: var(--primario); opacity: 0.11; }
 .punto { fill: var(--primario); stroke: var(--superficie); stroke-width: 2; }
@@ -669,6 +686,7 @@ path[class^="serie"] { fill: var(--serie); }
 
 .legenda { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 8px; color: var(--testo-secondario); font-size: 0.85rem; }
 .legenda i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--serie); }
+.numeri summary { font-size: 0.9rem; }
 .lettura { min-height: 2.9em; margin-top: 6px; color: var(--testo-secondario); font-size: 0.85rem; text-align: center; }
 
 
@@ -694,7 +712,7 @@ path[class^="serie"] { fill: var(--serie); }
   min-width: 0;
   min-height: 48px;
   padding: 10px 14px;
-  border: 1px solid transparent;
+  border: 1px solid var(--bordo-campo);
   border-radius: var(--raggio-piccolo);
   background: var(--superficie-2);
   color: var(--testo);
@@ -732,11 +750,17 @@ path[class^="serie"] { fill: var(--serie); }
 }
 .campo-importo label { color: var(--testo-secondario); font-weight: 500; }
 .importo-riga > span { color: var(--testo-secondario); }
-.modulo .importo-riga input { padding: 0; border-radius: 6px; background: transparent; font: inherit; letter-spacing: inherit; line-height: 1.2; }
+.modulo .importo-riga input { padding: 0; border-color: transparent; border-radius: 6px; background: transparent; font: inherit; letter-spacing: inherit; line-height: 1.2; }
 .modulo .importo-riga input:focus { outline: 0; }
-.campo-importo:focus-within { box-shadow: 0 0 0 2px var(--primario); }
+.importo-riga { border-bottom: 2px solid var(--bordo-campo); }
+.importo-riga:focus-within { border-color: var(--primario); }
 
-details > summary { min-height: 40px; color: var(--primario); font-weight: 600; line-height: 40px; cursor: pointer; }
+/* Oggi / Ieri / altra data, subito sotto l'importo */
+.riga-data { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.riga-data .chip { flex: 0 0 auto; }
+.modulo .riga-data input { flex: 1 0 145px; min-height: 44px; padding: 6px 12px; }
+
+details > summary { min-height: 44px; color: var(--primario); font-weight: 600; line-height: 44px; cursor: pointer; }
 details[open] > summary { margin-bottom: 8px; }
 details.scheda { padding: 10px 18px; }
 details.scheda[open] { padding-bottom: 18px; }
@@ -757,7 +781,10 @@ details.scheda[open] { padding-bottom: 18px; }
 
 
 /* ---------- 12. SCELTA DELLA CATEGORIA ---------- */
-.griglia-categorie { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.griglia-categorie { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-flow: dense; gap: 8px; }
+/* Larga tutta la griglia: va sotto la riga della categoria scelta, e "dense"
+   riempie con le categorie successive il posto rimasto accanto */
+.griglia-categorie .chips { grid-column: 1 / -1; margin: 2px 0 6px; scroll-margin: 90px 0 calc(var(--altezza-nav) + var(--spazio-basso) + 84px); }
 
 .pulsante-categoria {
   display: flex;
@@ -861,7 +888,7 @@ progress { width: 100%; height: 10px; accent-color: var(--primario); }
   cursor: pointer;
 }
 .scelta-griglia button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--superficie), 0 0 0 4px var(--primario); }
-.scelta-griglia.colori button { width: 36px; height: 36px; border-radius: 50%; }
+.scelta-griglia.colori button { width: 44px; height: 44px; border-radius: 50%; }
 
 
 /* ---------- 16. BUDGET ---------- */
@@ -993,7 +1020,7 @@ body:has(.barra-salva) .avviso { bottom: calc(var(--altezza-nav) + var(--spazio-
 }
 
 /* In sottofondo (anteprima delle app aperte) i dati vengono sfocati */
-body.oscurata > main, body.oscurata > .finestra { filter: blur(18px); }
+body.oscurata > main, body.oscurata > .finestra, body.oscurata > .avviso { filter: blur(18px); }
 
 
 /* ---------- 20. COMPUTER ----------

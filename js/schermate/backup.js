@@ -9,7 +9,7 @@
 
 import { leggiTutti, sostituisciTutto, leggiImpostazione } from '../db.js';
 import {
-  esportaJSON, esportaCSV, leggiFileBackup, ripristinaBackup,
+  preparaBackup, consegnaFile, segnaBackupFatto, eDispositivoTouch, esportaCSV, leggiFileBackup, ripristinaBackup,
 } from '../servizi/backup.js';
 import { formattaDimensione } from '../servizi/allegati.js';
 import { chiediConferma, chiediTesto, informa } from '../componenti.js';
@@ -25,6 +25,7 @@ export async function disegna(contenitore) {
   const spese = await leggiTutti('spese');
   const allegati = await leggiTutti('allegati');
   const ultimo = await leggiImpostazione('ultimo-backup');
+  const protetti = await navigator.storage?.persisted?.().catch(() => null);
   const pesoAllegati = allegati.reduce((t, a) => t + (a.dimensione || 0), 0);
 
   contenitore.innerHTML = `
@@ -32,6 +33,8 @@ export async function disegna(contenitore) {
       <h2>Backup</h2>
       <p>Ultimo backup: <strong>${ultimo ? formattaData(ultimo) : 'mai'}</strong></p>
       <p class="aiuto">${spese.length} movimenti · ${allegati.length} allegati (${formattaDimensione(pesoAllegati)})</p>
+      ${protetti === false ? `<p class="aiuto">Il browser non garantisce di conservare i dati per sempre:
+        fai il backup spesso${eDispositivoTouch() ? ' e usa l\'app dalla schermata Home' : ''}.</p>` : ''}
       <button type="button" class="pulsante pulsante-principale" data-azione="backup">
         ${icona('backup')} Salva backup completo
       </button>
@@ -81,9 +84,8 @@ export async function disegna(contenitore) {
     try {
       pulsante.disabled = true;
       if (azione === 'backup' || azione === 'backup-leggero') {
-        const fatto = await esportaJSON(azione === 'backup');
-        if (fatto) {
-          mostraAvviso('Backup creato');
+        if (await creaBackup(azione === 'backup')) {
+          mostraAvviso('Backup salvato');
           await disegna(contenitore); // aggiorna la data dell'ultimo backup
         }
       }
@@ -108,7 +110,8 @@ export async function disegna(contenitore) {
         titolo: 'Sostituire i dati attuali?',
         testo: `Backup del ${new Date(riepilogo.data).toLocaleString('it-IT')}: `
           + `${riepilogo.spese} movimenti, ${riepilogo.allegati} allegati, ${riepilogo.ricorrenze} ricorrenze.\n`
-          + 'Tutto quello che c\'è ora su questo dispositivo verrà sostituito.',
+          + (riepilogo.conAllegati ? '' : 'Questo backup è senza foto e PDF: restano solo quelli già presenti qui per gli stessi movimenti.\n')
+          + 'Tutto quello che c\'è ora su questo dispositivo verrà sostituito. Il codice di blocco non cambia.',
         conferma: 'Sostituisci',
         pericolo: true,
       });
@@ -116,12 +119,36 @@ export async function disegna(contenitore) {
       await ripristinaBackup(backup);
       mostraAvviso('Backup ripristinato');
       location.hash = '#/home';
-      location.reload(); // ricarica per applicare anche il codice di blocco
+      location.reload(); // si riparte da capo con i dati nuovi
     } catch (errore) {
       console.error(errore);
       informa('Ripristino non riuscito', errore.message);
     }
   });
+}
+
+/** Crea e consegna il backup. Restituisce true solo se il file c'è davvero. */
+async function creaBackup(conAllegati) {
+  const file = await preparaBackup(conAllegati);
+  const grande = conAllegati && file.size > 80 * 1024 * 1024;
+
+  // Sul telefono serve un tocco "fresco" per aprire il menu Condividi
+  if (eDispositivoTouch() && !(await chiediConferma({
+    titolo: 'Backup pronto',
+    testo: `Il file pesa ${formattaDimensione(file.size)}. Tocca il pulsante e scegli "Salva su File", poi iCloud Drive.${
+      grande ? '\nÈ molto grande: se non riesci a salvarlo, usa il backup senza allegati.' : ''}`,
+    conferma: 'Salva il file',
+  }))) return false;
+
+  const esito = await consegnaFile(file);
+  if (esito === 'annullato') return false;
+  if (esito === 'scaricato' && eDispositivoTouch() && !(await chiediConferma({
+    titolo: 'Hai trovato il file?',
+    testo: `Controlla nell'app File, cartella Download, che ci sia "${file.name}".`,
+    conferma: 'Sì, c\'è',
+  }))) return false;
+  await segnaBackupFatto();
+  return true;
 }
 
 async function cancellaTutto() {

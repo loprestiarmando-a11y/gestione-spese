@@ -35,8 +35,15 @@ git commit -m "Descrizione della modifica"
 git push
 ```
 
-Dopo 1-2 minuti il sito è aggiornato. L'app sul telefono prende la nuova
-versione alla prima apertura con internet (a volte serve chiuderla e riaprirla).
+Dopo 1-2 minuti il sito è aggiornato. Alla prima apertura con internet l'app
+scarica la nuova versione e mostra "Nuova versione pronta · Aggiorna". Se non tocchi
+il messaggio, si aggiorna da sola alla riapertura successiva. Non c'è nessun numero
+di versione da cambiare.
+
+Se **aggiungi un file** (non se ne modifichi uno), scrivilo anche nell'elenco
+`FILE_ESSENZIALI` in `sw.js`, altrimenti l'app non funzionerà senza internet.
+
+Sul PC, a `localhost`, vedi sempre subito le tue modifiche.
 
 ## Cosa sa fare
 
@@ -46,8 +53,8 @@ versione alla prima apertura con internet (a volte serve chiuderla e riaprirla).
 | Entrate (stipendio, bonus…) e investimenti (es. PAC 200 €/mese) | ＋ → linguette Spesa / Entrata / Investimento |
 | Bilancio del mese: entrate − spese − investito = rimasto | Home e Riepiloghi |
 | Confronti dello stipendio tra mesi e anni | Riepiloghi → Anno / Andamento |
-| Budget mensile, totale e per categoria: quanto resta, e quanto al giorno | Altro → Budget mensile (si vede nella Home) |
-| Ritmo del mese e previsione di quanto spenderai a fine mese | Home |
+| Budget mensile: quanto resta tolte le scadenze già note, e quanto al giorno | Altro → Budget mensile (si vede nella Home) |
+| Previsione di fine mese, dalle tue spese abituali più le scadenze note | Home |
 | Ripetere con due tocchi i movimenti che inserisci spesso | Home, sotto il riquadro verde |
 | Categorie fuori dal solito (confronto con la media dei 3 mesi prima) | Riepiloghi → Mese |
 | Tema chiaro, scuro o automatico | Altro → Aspetto |
@@ -80,7 +87,8 @@ versione alla prima apertura con internet (a volte serve chiuderla e riaprirla).
 | `js/componenti.js` | Pezzi di interfaccia riusati (riga spesa, finestra) |
 | `js/schermate/` | Un file per ogni schermata |
 | `js/servizi/` | La "logica": allegati, backup, blocco, ricorrenze, calendario, grafici, lettura |
-| `js/servizi/budget.js` | Budget, previsione di fine mese, movimenti frequenti, scostamenti |
+| `js/servizi/bozza.js` | Ritrova il movimento lasciato a metà |
+| `js/servizi/budget.js` | Budget, soldi già impegnati, previsione di fine mese, movimenti frequenti, scostamenti |
 | `test/` | Prove automatiche dei calcoli: `node --test test/calcoli.test.js` (facoltative, serve Node.js) |
 | `js/servizi/analisi-testo.js` | Le regole che trovano importo, data, fornitore nei documenti. **Qui aggiungi i tuoi fornitori** (elenco `FORNITORI_NOTI`) |
 

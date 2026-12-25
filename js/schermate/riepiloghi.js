@@ -97,6 +97,23 @@ function variazione(attuale, precedente, aumentoPositivo = false, formato = form
     <small>${segno}${Math.abs(perc)}%</small></span>`;
 }
 
+/** Data del primo movimento: prima di allora non c'è niente con cui confrontarsi. */
+function primaData(movimenti) {
+  return movimenti.reduce((min, m) => (m.data < min ? m.data : min), '9999');
+}
+
+/**
+ * Media mensile vera: conta i mesi dal primo movimento in poi e lascia
+ * fuori quello in corso (è a metà), a meno che sia l'unico.
+ * @param {string[]} mesi  "AAAA-MM", uno per ogni valore
+ */
+function mediaMensile(valori, mesi, inizio) {
+  const attuale = dataInTesto(oggi).slice(0, 7);
+  let voci = valori.map((v, i) => [mesi[i], v]).filter(([m]) => m >= inizio.slice(0, 7) && m <= attuale);
+  if (voci.length > 1) voci = voci.filter(([m]) => m !== attuale);
+  return voci.length ? Math.round(voci.reduce((t, [, v]) => t + v, 0) / voci.length) : 0;
+}
+
 /** Una scheda con il confronto tra due periodi. */
 function schedaConfronto(etichetta, nomePrecedente, attuale, precedente, aumentoPositivo = false) {
   return `
@@ -116,13 +133,14 @@ function traDate(movimenti, dal, al) {
  * Scheda del bilancio di un periodo:
  * entrate − spese − investito = rimasto, e quanto hai tenuto da parte.
  */
-function schedaBilancio(titoloScheda, movimenti) {
+function schedaBilancio(titoloScheda, movimenti, inCorso) {
   const c = bilancio(movimenti);
-  if (!c.entrate && !c.investito) {
+  // Periodo in corso senza entrate: lo stipendio deve ancora arrivare, non sei "in rosso"
+  if (!c.entrate && (inCorso || !c.investito)) {
     return `
       <section class="scheda">
         <h2>${titoloScheda}</h2>
-        <p class="vuoto">Nessuna entrata registrata in questo periodo.<br>
+        <p class="vuoto">Nessuna entrata registrata${inCorso ? ', per ora' : ' in questo periodo'}.<br>
           <a href="#/nuova?tipo=entrata">Aggiungi un'entrata</a></p>
       </section>`;
   }
@@ -145,7 +163,10 @@ function schedaBilancio(titoloScheda, movimenti) {
 /* ---------- Disegno ---------- */
 
 export async function disegna(contenitore) {
+  // Se guardavi il mese in corso e intanto è cambiato, passiamo a quello nuovo
+  const eraInCorso = stato.anno === oggi.getFullYear() && stato.mese === oggi.getMonth();
   oggi = new Date();
+  if (eraInCorso) Object.assign(stato, { anno: oggi.getFullYear(), mese: oggi.getMonth() });
   // "movimenti" = tutto; "spese" = solo i movimenti di tipo spesa
   const movimenti = await leggiTutti('spese');
   const spese = diTipo(movimenti, 'spesa');
@@ -190,6 +211,8 @@ export async function disegna(contenitore) {
       }
     }
     aggiorna();
+    // I pulsanti sono stati ridisegnati: chi usa la tastiera resta su quello premuto
+    if (el.dataset.sposta) contenitore.querySelector(`[data-sposta="${el.dataset.sposta}"]`)?.focus();
   };
 
   // Cambio di categoria nella vista "Andamento"
@@ -230,6 +253,10 @@ function vistaMese(movimenti, spese, mappa) {
     .map(([id, valore]) => ({ id, valore, nome: mappa.get(id)?.nome || 'Eliminata', colore: mappa.get(id)?.colore || '#888' }))
     .sort((a, b) => b.valore - a.valore);
 
+  const inizio = primaData(movimenti);
+  const haMesePrima = inizio <= prec.al;
+  const haAnnoScorso = inizio <= annoScorso.al;
+
   const nomePrec = `${MESI[(mese + 11) % 12]}${mese === 0 ? ` ${anno - 1}` : ''}`;
 
   // Entrate del mese e confronti (es. lo stipendio)
@@ -246,23 +273,23 @@ function vistaMese(movimenti, spese, mappa) {
     </div>
 
     <div class="colonne"><div class="colonna">
-    ${schedaBilancio('Bilancio del mese', traDate(movimenti, dal, al))}
+    ${schedaBilancio('Bilancio del mese', traDate(movimenti, dal, al), inCorso)}
 
-    ${entrateMese || entratePrec || entrateAnnoScorso ? `
+    ${entrateMese || (!inCorso && (entratePrec || entrateAnnoScorso)) ? `
       <section class="scheda">
         <h2>Entrate del mese</h2>
         <p class="totale-grande importo-entrata">${formattaEuro(entrateMese)}</p>
-        ${schedaConfronto('Rispetto al mese prima', nomePrec, entrateMese, entratePrec, true)}
-        ${schedaConfronto('Rispetto all\'anno scorso', `${MESI[mese]} ${anno - 1}`, entrateMese, entrateAnnoScorso, true)}
+        ${haMesePrima ? schedaConfronto('Rispetto al mese prima', nomePrec, entrateMese, entratePrec, true) : ''}
+        ${haAnnoScorso ? schedaConfronto('Rispetto all\'anno scorso', `${MESI[mese]} ${anno - 1}`, entrateMese, entrateAnnoScorso, true) : ''}
       </section>` : ''}
 
     <section class="scheda">
       <h2>Spese del mese</h2>
       <p class="totale-grande">${formattaEuro(totale)}</p>
-      ${inCorso ? schedaConfronto('Alla stessa data del mese prima', `1–${Number(stessaData.slice(8))} ${MESI_BREVI[(mese + 11) % 12]}`,
+      ${inCorso && haMesePrima ? schedaConfronto('Alla stessa data del mese prima', `1–${Number(stessaData.slice(8))} ${MESI_BREVI[(mese + 11) % 12]}`,
         somma(spese, dal, dataInTesto(oggi)), somma(spese, prec.dal, stessaData)) : ''}
-      ${schedaConfronto('Rispetto a tutto il mese prima', nomePrec, totale, totPrec)}
-      ${schedaConfronto('Rispetto all\'anno scorso', `${MESI[mese]} ${anno - 1}`, totale, totAnnoScorso)}
+      ${haMesePrima ? schedaConfronto('Rispetto a tutto il mese prima', nomePrec, totale, totPrec) : ''}
+      ${haAnnoScorso ? schedaConfronto('Rispetto all\'anno scorso', `${MESI[mese]} ${anno - 1}`, totale, totAnnoScorso) : ''}
     </section>
 
     </div><div class="colonna">
@@ -283,14 +310,14 @@ function vistaMese(movimenti, spese, mappa) {
         <h2>Per categoria</h2>
         ${graficoCiambella(segmenti)}
         <table class="tabella">
-          <thead><tr><th>Categoria</th><th>${MESI_BREVI[mese]} ${anno}</th><th>vs ${anno - 1}</th></tr></thead>
+          <thead><tr><th>Categoria</th><th>${MESI_BREVI[mese]} ${anno}</th>${haAnnoScorso ? `<th>vs ${anno - 1}</th>` : ''}</tr></thead>
           <tbody>
             ${segmenti.map((s) => `
               <tr>
                 <td><i class="pallino" style="background:${proteggi(s.colore)}"></i><a href="#/storico?categoria=${encodeURIComponent(s.id)}&dal=${dal}&al=${al}">${proteggi(s.nome)}</a>
                   <small>${Math.round((s.valore / totale) * 100)}%</small></td>
                 <td>${formattaEuro(s.valore)}</td>
-                <td>${variazione(s.valore, passate.get(s.id) || 0)}</td>
+                ${haAnnoScorso ? `<td>${variazione(s.valore, passate.get(s.id) || 0)}</td>` : ''}
               </tr>`).join('')}
           </tbody>
         </table>
@@ -316,7 +343,11 @@ function vistaAnno(movimenti, spese, mappa) {
   const totFinoAdOggi = somma(spese, dal, oggiTesto);
   const totPrecFinoAdOggi = somma(spese, `${anno - 1}-01-01`, stessaDataAnnoScorso);
 
-  const mesiTrascorsi = annoInCorso ? oggi.getMonth() + 1 : 12;
+  const inizio = primaData(movimenti);
+  const haAnnoPrima = inizio < dal;
+  const chiaviMesi = MESI.map((_, m) => `${anno}-${String(m + 1).padStart(2, '0')}`);
+  // Senza dati dell'anno prima, la sua serie sarebbe una fila di zeri
+  const contro = (precedente, attuale) => (haAnnoPrima ? [precedente, attuale] : [attuale]);
   const valoriAnno = MESI.map((_, m) => { const l = limitiMese(anno, m); return somma(spese, l.dal, l.al); });
   const valoriPrec = MESI.map((_, m) => { const l = limitiMese(anno - 1, m); return somma(spese, l.dal, l.al); });
 
@@ -341,7 +372,7 @@ function vistaAnno(movimenti, spese, mappa) {
     </div>
 
     <div class="colonne"><div class="colonna">
-    ${schedaBilancio(`Bilancio ${anno}`, traDate(movimenti, dal, al))}
+    ${schedaBilancio(`Bilancio ${anno}`, traDate(movimenti, dal, al), annoInCorso)}
 
     ${totEntrate || totEntratePrec ? `
       <section class="scheda">
@@ -349,23 +380,25 @@ function vistaAnno(movimenti, spese, mappa) {
         <p class="totale-grande importo-entrata">${formattaEuro(totEntrate)}</p>
         <p class="sottotitolo">Media ${formattaEuro(mesiConEntrate ? Math.round(totEntrate / mesiConEntrate) : 0)}
           nei mesi con entrate</p>
-        ${schedaConfronto('Rispetto all\'anno prima', String(anno - 1), totEntrate, totEntratePrec, true)}
+        ${haAnnoPrima ? schedaConfronto('Rispetto all\'anno prima', String(anno - 1), totEntrate, totEntratePrec, true) : ''}
         ${graficoBarre({
+          descrizione: `Entrate mese per mese nel ${anno}`,
+          conTabella: false, // c'è già qui sotto
           etichette: MESI_BREVI,
-          serie: [
+          serie: contro(
             { nome: String(anno - 1), valori: entratePrec, classe: 'serie-precedente' },
             { nome: String(anno), valori: entrateAnno, classe: 'serie-entrate' },
-          ],
+          ),
         })}
         <table class="tabella">
-          <thead><tr><th>Mese</th><th>${anno}</th><th>${anno - 1}</th><th>Diff.</th></tr></thead>
+          <thead><tr><th>Mese</th><th>${anno}</th>${haAnnoPrima ? `<th>${anno - 1}</th><th>Diff.</th>` : ''}</tr></thead>
           <tbody>
             ${MESI.map((nome, m) => (entrateAnno[m] || entratePrec[m] ? `
               <tr>
                 <td>${nome}</td>
                 <td>${formattaEuroTondo(entrateAnno[m])}</td>
-                <td>${formattaEuroTondo(entratePrec[m])}</td>
-                <td>${variazione(entrateAnno[m], entratePrec[m], true, formattaEuroTondo)}</td>
+                ${haAnnoPrima ? `<td>${formattaEuroTondo(entratePrec[m])}</td>
+                <td>${variazione(entrateAnno[m], entratePrec[m], true, formattaEuroTondo)}</td>` : ''}
               </tr>` : '')).join('')}
           </tbody>
         </table>
@@ -376,6 +409,7 @@ function vistaAnno(movimenti, spese, mappa) {
       <section class="scheda">
         <h2>Entrate e spese mese per mese</h2>
         ${graficoBarre({
+          descrizione: `Entrate e spese mese per mese nel ${anno}`,
           etichette: MESI_BREVI,
           serie: [
             { nome: 'Entrate', valori: entrateAnno, classe: 'serie-entrate' },
@@ -387,34 +421,35 @@ function vistaAnno(movimenti, spese, mappa) {
     <section class="scheda">
       <h2>Spese ${anno}</h2>
       <p class="totale-grande">${formattaEuro(totale)}</p>
-      <p class="sottotitolo">Media mensile ${formattaEuro(Math.round(totale / mesiTrascorsi))}</p>
-      ${annoInCorso ? schedaConfronto('Alla stessa data dell\'anno scorso', `1 gen–${oggi.getDate()} ${MESI_BREVI[oggi.getMonth()]} ${anno - 1}`, totFinoAdOggi, totPrecFinoAdOggi) : ''}
-      ${schedaConfronto('Rispetto all\'intero anno prima', String(anno - 1), totale, totPrec)}
+      <p class="sottotitolo">Media mensile ${formattaEuro(mediaMensile(valoriAnno, chiaviMesi, inizio))}</p>
+      ${annoInCorso && haAnnoPrima ? schedaConfronto('Alla stessa data dell\'anno scorso', `1 gen–${oggi.getDate()} ${MESI_BREVI[oggi.getMonth()]} ${anno - 1}`, totFinoAdOggi, totPrecFinoAdOggi) : ''}
+      ${haAnnoPrima ? schedaConfronto('Rispetto all\'intero anno prima', String(anno - 1), totale, totPrec) : ''}
     </section>
 
     <section class="scheda">
       <h2>Spese mese per mese</h2>
       ${graficoBarre({
+        descrizione: `Spese mese per mese nel ${anno}`,
         etichette: MESI_BREVI,
-        serie: [
+        serie: contro(
           { nome: String(anno - 1), valori: valoriPrec, classe: 'serie-precedente' },
           { nome: String(anno), valori: valoriAnno, classe: 'serie-attuale' },
-        ],
+        ),
       })}
     </section>
 
     ${idCategorie.length ? `
       <section class="scheda">
-        <h2>Categorie: ${anno} contro ${anno - 1}</h2>
+        <h2>Categorie: ${anno}${haAnnoPrima ? ` contro ${anno - 1}` : ''}</h2>
         <table class="tabella">
-          <thead><tr><th>Categoria</th><th>${anno}</th><th>${anno - 1}</th><th>Diff.</th></tr></thead>
+          <thead><tr><th>Categoria</th><th>${anno}</th>${haAnnoPrima ? `<th>${anno - 1}</th><th>Diff.</th>` : ''}</tr></thead>
           <tbody>
             ${idCategorie.map((id) => `
               <tr>
                 <td><a href="#/storico?categoria=${encodeURIComponent(id)}&dal=${dal}&al=${al}">${proteggi(mappa.get(id)?.nome || 'Eliminata')}</a></td>
                 <td>${formattaEuroTondo(attuali.get(id) || 0)}</td>
-                <td>${formattaEuroTondo(passate.get(id) || 0)}</td>
-                <td>${variazione(attuali.get(id) || 0, passate.get(id) || 0, false, formattaEuroTondo)}</td>
+                ${haAnnoPrima ? `<td>${formattaEuroTondo(passate.get(id) || 0)}</td>
+                <td>${variazione(attuali.get(id) || 0, passate.get(id) || 0, false, formattaEuroTondo)}</td>` : ''}
               </tr>`).join('')}
           </tbody>
         </table>
@@ -451,7 +486,9 @@ function vistaAndamento(movimenti, categorie, mappa) {
 
   const totale = valori.reduce((t, v) => t + v, 0);
   const totPrec = valoriPrec.reduce((t, v) => t + v, 0);
-  const mesiConSpese = valori.filter((v) => v > 0).length;
+  const inizio = primaData(movimenti);
+  const chiaviMesi = mesi.map(({ anno, mese }) => `${anno}-${String(mese + 1).padStart(2, '0')}`);
+  const haAnnoPrima = inizio.slice(0, 7) < chiaviMesi[0];
   const massimo = Math.max(...valori);
   const meseMassimo = mesi[valori.indexOf(massimo)];
 
@@ -482,14 +519,15 @@ function vistaAndamento(movimenti, categorie, mappa) {
       <h2>${proteggi(nomeScelta)} · ultimi 12 mesi</h2>
       <p class="totale-grande">${formattaEuro(totale)}</p>
       <p class="sottotitolo">
-        Media ${formattaEuro(mesiConSpese ? Math.round(totale / 12) : 0)} al mese
+        Media ${formattaEuro(mediaMensile(valori, chiaviMesi, inizio))} al mese
         ${massimo ? ` · mese più alto: ${MESI[meseMassimo.mese]} ${meseMassimo.anno} (${formattaEuro(massimo)})` : ''}
       </p>
-      ${schedaConfronto('Rispetto ai 12 mesi precedenti', 'un anno prima', totale, totPrec, aumentoPositivo)}
+      ${haAnnoPrima ? schedaConfronto('Rispetto ai 12 mesi precedenti', 'un anno prima', totale, totPrec, aumentoPositivo) : ''}
       ${graficoBarre({
+        descrizione: `${nomeScelta}: ultimi 12 mesi`,
         etichette: mesi.map(({ mese }) => MESI_BREVI[mese]),
         serie: [
-          { nome: 'Anno prima', valori: valoriPrec, classe: 'serie-precedente' },
+          ...(haAnnoPrima ? [{ nome: 'Anno prima', valori: valoriPrec, classe: 'serie-precedente' }] : []),
           { nome: 'Ultimi 12 mesi', valori, classe: { entrata: 'serie-entrate', investimento: 'serie-investimenti' }[tipoMovimenti] || 'serie-attuale' },
         ],
       })}

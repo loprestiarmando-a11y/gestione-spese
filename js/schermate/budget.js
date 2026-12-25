@@ -39,8 +39,8 @@ export async function disegna(contenitore) {
           <input id="totale" name="totale" inputmode="decimal" autocomplete="off" placeholder="0"
                  value="${testo(budget.totale)}">
         </div>
-        ${medie.totale ? `<p class="aiuto">Negli ultimi ${medie.mesi === 1 ? '30 giorni' : `${medie.mesi} mesi`} hai speso in media
-          <strong>${formattaEuroTondo(medie.totale)}</strong> al mese.</p>` : ''}
+        ${medie.totale ? `<p class="aiuto">${medie.mesi === 1 ? 'Il mese scorso hai speso' : `Nei ${medie.mesi} mesi scorsi hai speso in media, ogni mese,`}
+          <strong>${formattaEuroTondo(medie.totale)}</strong>.</p>` : ''}
       </div>
 
       <div class="scheda">

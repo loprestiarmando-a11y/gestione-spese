@@ -8,9 +8,11 @@ import {
   leggiImporto, formattaEuro, formattaEuroTondo, aggiungiMesi, nomeGiorno,
 } from '../js/utils.js';
 import {
-  statoBudget, giorniRimasti, medieMensili, previsioneFineMese, cumulata, movimentiFrequenti, scostamenti,
+  statoBudget, giorniRimasti, medieMensili, situazioneMese, cumulata, movimentiFrequenti, scostamenti,
 } from '../js/servizi/budget.js';
 import { analizzaTesto } from '../js/servizi/analisi-testo.js';
+import { dopoIlPagamento, primaDelPagamento } from '../js/servizi/ricorrenze.js';
+import { readdirSync, readFileSync } from 'node:fs';
 import { CATEGORIE_INIZIALI } from '../js/dati-iniziali.js';
 
 const spesa = (data, euro, categoriaId = 'altro', extra = {}) => (
@@ -43,6 +45,8 @@ test('stato del budget', () => {
   assert.equal(statoBudget(5000, 10000).livello, 'ok');
   assert.equal(statoBudget(8500, 10000).livello, 'attento');
   assert.equal(statoBudget(10000, 10000).livello, 'attento'); // esatto: non è oltre
+  assert.equal(statoBudget(9000, 10000, 9800).livello, 'ok'); // la previsione ci sta dentro
+  assert.equal(statoBudget(2000, 10000, 12000).livello, 'attento');
   assert.deepEqual(statoBudget(12000, 10000), { percentuale: 120, restano: -2000, livello: 'oltre' });
   assert.equal(giorniRimasti('2026-12-31'), 1);
   assert.equal(giorniRimasti('2026-12-01'), 31);
@@ -56,15 +60,60 @@ test('medie: solo mesi completi, mai prima della prima spesa', () => {
   assert.equal(medieMensili([], '2026-12').totale, 0);
 });
 
+const TRE_MESI = ['2026-09', '2026-10', '2026-11'];
+
 test('previsione: il mutuo del giorno 1 non viene moltiplicato', () => {
-  const spese = [];
-  for (const mese of ['2026-09', '2026-10', '2026-11']) spese.push(spesa(`${mese}-01`, 600), spesa(`${mese}-20`, 150));
-  spese.push(spesa('2026-12-01', 600));
-  assert.equal(previsioneFineMese(spese, [], '2026-12-10'), 75000);
-  // una scadenza nota più grande dell'abituale prevale; quella di gennaio non conta
-  const scadenze = [{ importo: 40000, prossimaScadenza: '2026-12-28' }, { importo: 90000, prossimaScadenza: '2027-01-05' }];
-  assert.equal(previsioneFineMese(spese, scadenze, '2026-12-10'), 100000);
-  assert.equal(previsioneFineMese([spesa('2026-12-01', 5)], [], '2026-12-10'), null);
+  const spese = TRE_MESI.flatMap((m) => [spesa(`${m}-01`, 600), spesa(`${m}-20`, 150)]);
+  assert.equal(situazioneMese([...spese, spesa('2026-12-01', 600)], [], '2026-12-10').previsione, 75000);
+  // Il giorno 1, prima di registrarlo, il mutuo deve ancora arrivare
+  assert.equal(situazioneMese(spese, [], '2026-12-01').previsione, 75000);
+  assert.equal(situazioneMese([...spese, spesa('2026-12-01', 600)], [], '2026-12-01').previsione, 75000);
+});
+
+test('previsione: scadenze note e spese abituali si sommano', () => {
+  const spese = TRE_MESI.map((m) => spesa(`${m}-15`, 300, 'spesa'));
+  spese.push(spesa('2026-12-02', 680, 'altro'));
+  const scadenze = [
+    { id: 1, nome: 'Assicurazione', importo: 45000, prossimaScadenza: '2026-12-20', frequenza: 12, giorno: 20, categoriaId: 'auto' },
+    { id: 2, nome: 'Bollo', importo: 90000, prossimaScadenza: '2027-01-05', frequenza: 12, giorno: 5, categoriaId: 'auto' },
+  ];
+  assert.deepEqual(situazioneMese(spese, scadenze, '2026-12-06'), { speso: 68000, impegnato: 45000, previsione: 143000 });
+});
+
+test('previsione: la stessa bolletta non si conta due volte', () => {
+  const luce = { categoriaId: 'bollette', sottocategoriaId: 'luce' };
+  const spese = TRE_MESI.map((m) => spesa(`${m}-20`, 80, 'bollette', luce));
+  const scadenze = [{ id: 1, nome: 'Luce', importo: 9000, prossimaScadenza: '2026-12-20', frequenza: 1, giorno: 20, ...luce }];
+  assert.equal(situazioneMese(spese, scadenze, '2026-12-06').previsione, 9000);
+  // Pagata in anticipo: quella abituale del 20 non deve più arrivare
+  const conId = spese.map((s) => ({ ...s, ricorrenzaId: 1 }));
+  conId.push(spesa('2026-12-05', 90, 'bollette', { ...luce, ricorrenzaId: 1 }));
+  assert.equal(situazioneMese(conId, [], '2026-12-06').previsione, 9000);
+});
+
+test('i movimenti futuri sono impegnati, non spesi', () => {
+  const s = situazioneMese([spesa('2026-12-03', 100), spesa('2026-12-28', 900)], [], '2026-12-10');
+  assert.deepEqual(s, { speso: 10000, impegnato: 90000, previsione: null });
+});
+
+test('previsione: un primo mese a metà non fa storico', () => {
+  assert.equal(situazioneMese([spesa('2026-11-28', 70), spesa('2026-12-01', 5)], [], '2026-12-05').previsione, null);
+});
+
+test('eliminare un pagamento riporta indietro la scadenza', () => {
+  const r = { prossimaScadenza: '2027-01-31', frequenza: 1, giorno: 31, attiva: true, fine: '2027-02-10' };
+  const dopo = dopoIlPagamento(r);
+  assert.equal(dopo.prossimaScadenza, '2027-02-28');
+  assert.equal(dopo.attiva, false);
+  assert.deepEqual(primaDelPagamento(dopo, '2027-01-31'), r);
+  assert.equal(primaDelPagamento({ ...dopo, prossimaScadenza: '2027-03-31' }, '2027-01-31'), null);
+});
+
+test('tutti i file dell\'app sono nell\'elenco di sw.js', () => {
+  const elenco = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const file = ['js', 'css'].flatMap((c) => readdirSync(new URL(`../${c}`, import.meta.url), { recursive: true })
+    .filter((f) => /\.(js|css)$/.test(f)).map((f) => `./${c}/${f.replaceAll('\\', '/')}`));
+  assert.deepEqual(file.filter((f) => !elenco.includes(`'${f}'`)), []);
 });
 
 test('spesa cumulata, vuota dopo oggi', () => {

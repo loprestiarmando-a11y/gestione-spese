@@ -48,6 +48,8 @@ export function disegna(contenitore) {
         <h2>Installa sull'iPhone</h2>
         <p class="aiuto">In Safari tocca <strong>Condividi</strong> (il quadrato con la freccia),
           poi <strong>Aggiungi alla schermata Home</strong>. Da quel momento apri l'app dall'icona.</p>
+        <p class="aiuto"><strong>Hai già inserito dei movimenti qui?</strong> L'app installata può partire vuota:
+          fai prima un <a href="#/backup">backup</a>, poi ripristinalo nell'app installata.</p>
       </section>`}
 
     <p class="aiuto centrato">I dati restano su questo dispositivo.</p>

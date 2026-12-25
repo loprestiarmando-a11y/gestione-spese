@@ -23,6 +23,9 @@ import { TIPI_MOVIMENTO, tipoDi } from '../dati-iniziali.js';
 const NOME_APP = 'gestione-spese';
 const VERSIONE_BACKUP = 1;
 
+// Impostazioni che non entrano nel backup e che il ripristino non tocca
+const DEL_DISPOSITIVO = ['pin', 'minuti-riblocco'];
+
 // Ogni quanti giorni l'app ti ricorda di fare il backup
 export const GIORNI_PROMEMORIA_BACKUP = 30;
 
@@ -49,23 +52,24 @@ async function testoInBlob(testo) {
 /* ---------- Consegna del file all'utente ---------- */
 
 /** Vero sui dispositivi touch (telefono, tablet). */
-function eDispositivoTouch() {
+export function eDispositivoTouch() {
   return window.matchMedia('(pointer: coarse)').matches;
 }
 
 /**
  * Sul telefono apre il menu "Condividi" (→ Salva su File → iCloud).
  * Sul computer scarica il file.
+ * @returns {'condiviso'|'annullato'|'scaricato'} con "scaricato" non
+ *   possiamo sapere se il file è arrivato davvero
  */
-export async function consegnaFile(contenuto, nomeFile, tipo) {
-  const file = new File([contenuto], nomeFile, { type: tipo });
+export async function consegnaFile(file) {
 
   if (eDispositivoTouch() && navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: nomeFile });
-      return true;
+      await navigator.share({ files: [file], title: file.name });
+      return 'condiviso';
     } catch (errore) {
-      if (errore.name === 'AbortError') return false; // l'utente ha chiuso il menu
+      if (errore.name === 'AbortError') return 'annullato'; // l'utente ha chiuso il menu
       // altri errori: proviamo con lo scaricamento classico
     }
   }
@@ -73,26 +77,32 @@ export async function consegnaFile(contenuto, nomeFile, tipo) {
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = nomeFile;
+  link.download = file.name;
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  return true;
+  return 'scaricato';
 }
 
 
 /* ---------- Esportazione JSON ---------- */
 
 /**
- * Crea il backup completo.
+ * Prepara il file di backup, senza ancora consegnarlo.
+ * Sono due passi perché l'iPhone apre "Condividi" solo subito dopo
+ * un tocco: con molte foto la preparazione dura troppo.
  * @param {boolean} conAllegati  false = senza foto e PDF
+ * @returns {Promise<File>}
  */
-export async function esportaJSON(conAllegati = true) {
+export async function preparaBackup(conAllegati = true) {
   const dati = {};
   for (const nome of ARCHIVI) {
     dati[nome] = await leggiTutti(nome);
   }
+
+  // Il codice di blocco è del dispositivo, non dei dati
+  dati.impostazioni = dati.impostazioni.filter((v) => !DEL_DISPOSITIVO.includes(v.chiave));
 
   if (conAllegati) {
     dati.allegati = await Promise.all(dati.allegati.map(async (a) => ({
@@ -111,9 +121,12 @@ export async function esportaJSON(conAllegati = true) {
   };
 
   const nomeFile = `backup-spese-${oggi()}${conAllegati ? '' : '-senza-allegati'}.json`;
-  const consegnato = await consegnaFile(JSON.stringify(backup), nomeFile, 'application/json');
-  if (consegnato) await salvaImpostazione('ultimo-backup', oggi());
-  return consegnato;
+  return new File([JSON.stringify(backup)], nomeFile, { type: 'application/json' });
+}
+
+/** Da chiamare solo quando il file è stato salvato davvero. */
+export async function segnaBackupFatto() {
+  await salvaImpostazione('ultimo-backup', oggi());
 }
 
 
@@ -147,6 +160,7 @@ export async function leggiFileBackup(file) {
     backup,
     riepilogo: {
       data: backup.esportatoIl,
+      conAllegati: backup.conAllegati !== false,
       spese: backup.dati.spese?.length || 0,
       allegati: backup.dati.allegati?.length || 0,
       ricorrenze: backup.dati.ricorrenze?.length || 0,
@@ -156,14 +170,24 @@ export async function leggiFileBackup(file) {
 
 /**
  * Sostituisce tutti i dati attuali con quelli del backup.
- * Se il backup è "senza allegati", gli allegati attuali vengono
- * mantenuti (altrimenti si perderebbero foto e PDF).
+ * Se il backup è "senza allegati", restano le foto e i PDF già qui,
+ * ma solo se appartengono davvero allo stesso movimento: su un altro
+ * dispositivo lo stesso numero può indicare un documento diverso.
+ * Il codice di blocco di questo dispositivo non cambia.
  */
 export async function ripristinaBackup(backup) {
   const dati = { ...backup.dati };
+  const miei = (await leggiTutti('impostazioni')).filter((v) => DEL_DISPOSITIVO.includes(v.chiave));
+  dati.impostazioni = [
+    ...(dati.impostazioni || []).filter((v) => !DEL_DISPOSITIVO.includes(v.chiave)), ...miei,
+  ];
 
   if (backup.conAllegati === false) {
-    dati.allegati = await leggiTutti('allegati');
+    const chiave = (s) => `${s.creataIl}|${s.allegatoId}`;
+    const presenti = new Set((await leggiTutti('spese')).filter((s) => s.allegatoId).map(chiave));
+    dati.spese = dati.spese.map((s) => (s.allegatoId && !presenti.has(chiave(s)) ? { ...s, allegatoId: null } : s));
+    const usati = new Set(dati.spese.map((s) => s.allegatoId));
+    dati.allegati = (await leggiTutti('allegati')).filter((a) => usati.has(a.id));
   } else {
     dati.allegati = await Promise.all((dati.allegati || []).map(async (a) => ({
       ...a, blob: await testoInBlob(a.blob),
@@ -213,7 +237,7 @@ export async function esportaCSV() {
 
   // "﻿" all'inizio dice a Excel che il file è in UTF-8 (accenti corretti)
   const contenuto = `﻿${[intestazione.join(';'), ...righe].join('\r\n')}`;
-  return consegnaFile(contenuto, `spese-${oggi()}.csv`, 'text/csv');
+  return consegnaFile(new File([contenuto], `spese-${oggi()}.csv`, { type: 'text/csv' }));
 }
 
 

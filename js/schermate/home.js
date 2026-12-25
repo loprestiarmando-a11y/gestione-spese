@@ -2,13 +2,14 @@
    SCHERMATA: HOME
    ----------------------------------------------------------
    Il "cruscotto" che vedi appena apri l'app:
-   - il quadro del mese: quanto hai speso, a che punto è il
-     budget, entrate − spese − investito = rimasto;
+   - il quadro del mese: quanto hai speso fino a oggi, quanto è
+     già impegnato (scadenze e movimenti futuri), a che punto è
+     il budget, la previsione di fine mese e quanto ti rimane;
    - i movimenti che inserisci più spesso, da ripetere al volo;
    - le scadenze in arrivo o già passate, con i pulsanti
      "Registra" e "Salta";
    - il ritmo del mese: spesa giorno per giorno contro il mese
-     scorso, con la previsione a fine mese;
+     scorso;
    - le categorie più costose e i budget per categoria;
    - gli ultimi movimenti;
    - promemoria del backup (se è passato troppo tempo).
@@ -21,7 +22,7 @@ import { giorniDallUltimoBackup, GIORNI_PROMEMORIA_BACKUP } from '../servizi/bac
 import { rigaSpesa, bollo } from '../componenti.js';
 import { bilancio, diTipo, totale as somma } from '../servizi/bilancio.js';
 import {
-  leggiBudget, statoBudget, giorniRimasti, previsioneFineMese, cumulata, movimentiFrequenti,
+  leggiBudget, statoBudget, giorniRimasti, giorniDelMese, situazioneMese, cumulata, movimentiFrequenti,
 } from '../servizi/budget.js';
 import { graficoLinee } from '../servizi/grafici.js';
 import { icona } from '../icone.js';
@@ -47,7 +48,8 @@ export async function disegna(contenitore) {
 
   const adesso = new Date();
   const { dal, al } = limitiDelMese(adesso);
-  const movimentiDelMese = tutti.filter((m) => m.data >= dal && m.data <= al);
+  // Solo fino a oggi: i movimenti con data futura non sono ancora usciti
+  const movimentiDelMese = tutti.filter((m) => m.data >= dal && m.data <= oggi());
   const spese = diTipo(tutti, 'spesa');
   const speseDelMese = diTipo(movimentiDelMese, 'spesa');
   const conti = bilancio(movimentiDelMese);
@@ -65,11 +67,11 @@ export async function disegna(contenitore) {
   for (const s of speseDelMese) perCategoria[s.categoriaId] = (perCategoria[s.categoriaId] || 0) + s.importo;
   const righeCategorie = Object.entries(perCategoria).sort((a, b) => b[1] - a[1]);
 
-  const previsione = previsioneFineMese(
-    spese,
-    ricorrenze.filter((r) => r.attiva && (categorie.get(r.categoriaId)?.tipo || 'spesa') === 'spesa'),
-    oggi(),
-  );
+  const attive = (tipo) => ricorrenze.filter((r) => r.attiva && (categorie.get(r.categoriaId)?.tipo || 'spesa') === tipo);
+  const situazione = situazioneMese(spese, attive('spesa'), oggi());
+  // La prossima entrata prevista entro fine mese (es. lo stipendio)
+  const entrataAttesa = attive('entrata').filter((r) => r.prossimaScadenza <= al)
+    .sort((a, b) => (a.prossimaScadenza < b.prossimaScadenza ? -1 : 1))[0];
   const frequenti = movimentiFrequenti(tutti, oggi());
 
   // Promemoria backup: mai fatto (con almeno 5 movimenti) o troppo vecchio
@@ -83,10 +85,14 @@ export async function disegna(contenitore) {
   contenitore.innerHTML = `
     <div class="colonne">
       <div class="colonna">
-        ${quadroDelMese({ adesso, conti, budget, totaleMeseScorso })}
+        ${quadroDelMese({
+          adesso, conti, budget, totaleMeseScorso, situazione, entrataAttesa,
+          haEntrate: tutti.some((m) => m.tipo === 'entrata'),
+        })}
 
         ${frequenti.length ? `
-          <nav class="rapidi" aria-label="Ripeti un movimento frequente">
+          <nav class="rapidi" aria-labelledby="titolo-rapidi">
+            <h2 id="titolo-rapidi">Ripeti</h2>
             <ul>${frequenti.map((m) => `
               <li><a class="chip" href="#/nuova?copia=${m.id}">
                 <span aria-hidden="true">${proteggi(categorie.get(m.categoriaId)?.icona || '➕')}</span>
@@ -121,14 +127,10 @@ export async function disegna(contenitore) {
       <div class="colonna">
         <section class="scheda">
           <h2>Ritmo del mese</h2>
-          ${previsione !== null ? `
-            <p class="sottotitolo">Di questo passo chiudi il mese a circa
-              <strong>${formattaEuroTondo(previsione)}</strong>${budget.totale && previsione > budget.totale
-                ? `, <span class="in-aumento">${formattaEuroTondo(previsione - budget.totale)} oltre il budget</span>` : ''}.</p>` : ''}
           ${graficoLinee({
             descrizione: `Spesa accumulata giorno per giorno: ${nomeMese(adesso)} contro il mese prima`,
             serie: [
-              { nome: 'Questo mese', valori: cumulata(speseDelMese, dal.slice(0, 7), Number(al.slice(8)), adesso.getDate()), classe: 'serie-attuale' },
+              { nome: 'Questo mese', valori: cumulata(spese, dal.slice(0, 7), Number(al.slice(8)), adesso.getDate()), classe: 'serie-attuale' },
               { nome: 'Mese scorso', valori: cumulata(spese, meseScorso.dal.slice(0, 7), Number(meseScorso.al.slice(8))), classe: 'serie-precedente' },
             ],
             limite: budget.totale ? { nome: 'Budget', valore: budget.totale } : null,
@@ -161,10 +163,13 @@ export async function disegna(contenitore) {
     if (!id) return;
     const { giorniMancanti, ...ricorrenza } = scadenze.find((s) => String(s.id) === id);
     await segnaComePagata(ricorrenza);
-    await disegna(contenitore);
+    window.dispatchEvent(new Event('dati-cambiati'));
     mostraAvviso(`"${ricorrenza.nome}" saltata`, {
       azione: 'Annulla',
-      alTocco: async () => { await salva('ricorrenze', ricorrenza); await disegna(contenitore); },
+      alTocco: async () => { 
+        await salva('ricorrenze', ricorrenza);
+        window.dispatchEvent(new Event('dati-cambiati')); // forse ora sei in un'altra schermata
+      },
     });
   };
 }
@@ -173,7 +178,7 @@ export async function disegna(contenitore) {
 /* ---------- I pezzi della Home ---------- */
 
 /** Il riquadro scuro in alto: speso, budget e bilancio del mese. */
-function quadroDelMese({ adesso, conti, budget, totaleMeseScorso }) {
+function quadroDelMese({ adesso, conti, budget, totaleMeseScorso, situazione, entrataAttesa, haEntrate }) {
   // 1.267,82 € → "1.267" grande e ",82 €" piccolo
   const [intero, decimali] = formattaEuro(conti.spese).split(',');
   const mese = adesso.toLocaleDateString('it-IT', { month: 'long' });
@@ -192,37 +197,58 @@ function quadroDelMese({ adesso, conti, budget, totaleMeseScorso }) {
       <p class="cifra">${intero}<small>,${decimali}</small></p>
       ${confronto ? `<p class="confronto-mese">${confronto}</p>` : ''}
 
-      ${budget.totale ? misuraBudget(conti.spese, budget.totale, adesso) : ''}
+      ${budget.totale ? misuraBudget(situazione, budget.totale, adesso) : `
+        ${situazione.impegnato ? `<p class="confronto-mese">Già impegnati altri <strong>${formattaEuroTondo(situazione.impegnato)}</strong> entro fine mese</p>` : ''}`}
+      ${situazione.previsione !== null ? `
+        <p class="previsione">A fine mese, con le tue spese abituali: circa <strong>${formattaEuroTondo(situazione.previsione)}</strong>${
+          budget.totale && situazione.previsione > budget.totale
+            ? `, <strong>${formattaEuroTondo(situazione.previsione - budget.totale)} oltre il budget</strong>` : ''}.</p>` : ''}
 
-      ${conti.entrate || conti.investito ? `
+      ${conti.entrate ? `
         <dl class="conti">
           <div><dt>Entrate</dt><dd>${formattaEuroTondo(conti.entrate)}</dd></div>
           <div><dt>Investito</dt><dd>${formattaEuroTondo(conti.investito)}</dd></div>
           <div><dt>${conti.rimasto < 0 ? 'In rosso di' : 'Rimasto'}</dt><dd>${formattaEuroTondo(Math.abs(conti.rimasto))}</dd></div>
-        </dl>` : `
-        <p class="invito"><a href="#/nuova?tipo=entrata">Aggiungi lo stipendio</a> per vedere quanto ti rimane.</p>`}
+        </dl>` : `<p class="invito">${invitoEntrata(entrataAttesa, haEntrate)}</p>`}
       ${budget.totale ? '' : `
         <p class="invito"><a href="#/budget">Imposta un budget</a> per sapere quanto puoi ancora spendere.</p>`}
     </section>`;
 }
 
-function misuraBudget(speso, limite, adesso) {
-  const stato = statoBudget(speso, limite);
+/**
+ * Finché il mese non ha entrate non si può dire quanto "rimane":
+ * chi riceve lo stipendio il 27 sembrerebbe in rosso per tre settimane.
+ */
+function invitoEntrata(attesa, haEntrate) {
+  if (attesa && attesa.prossimaScadenza <= oggi()) {
+    return `${proteggi(attesa.nome)}: <a href="#/nuova?ricorrenza=${attesa.id}">registra l'entrata</a> per vedere quanto ti rimane.`;
+  }
+  if (attesa) return `${proteggi(attesa.nome)} in arrivo il ${formattaDataBreve(attesa.prossimaScadenza)}: poi vedrai quanto ti rimane.`;
+  if (haEntrate) return 'Nessuna entrata ancora questo mese. <a href="#/nuova?tipo=entrata">Aggiungila</a>';
+  return '<a href="#/nuova?tipo=entrata">Aggiungi lo stipendio</a> per vedere quanto ti rimane.';
+}
+
+function misuraBudget({ speso, impegnato, previsione }, limite, adesso) {
+  const stato = statoBudget(speso, limite, previsione ?? speso + impegnato);
   const giorni = giorniRimasti(oggi());
-  const giorniDelMese = new Date(adesso.getFullYear(), adesso.getMonth() + 1, 0).getDate();
-  const alGiorno = Math.floor(stato.restano / giorni);
+  const liberi = stato.restano - impegnato; // quello che puoi davvero ancora decidere come spendere
+  const larghezza = (n) => Math.max(0, Math.min(100, (n / limite) * 100));
   return `
     <div class="misura ${stato.livello}">
       <div class="solco" role="img" aria-label="Usato il ${stato.percentuale}% del budget di ${formattaEuroTondo(limite)}">
-        <div class="pieno" style="width:${Math.min(100, stato.percentuale)}%"></div>
-        <span class="oggi" style="left:${(adesso.getDate() / giorniDelMese) * 100}%"></span>
+        <div class="impegnato" style="width:${larghezza(speso + impegnato)}%"></div>
+        <div class="pieno" style="width:${larghezza(speso)}%"></div>
+        <span class="oggi" style="left:${(adesso.getDate() / giorniDelMese(oggi().slice(0, 7))) * 100}%"></span>
       </div>
       <p class="didascalia">
         ${stato.restano >= 0 ? `
           <span>Restano <strong>${formattaEuroTondo(stato.restano)}</strong> su ${formattaEuroTondo(limite)}</span>
-          <span><strong>${formattaEuroTondo(alGiorno)}</strong> al giorno</span>` : `
+          ${liberi >= 0 ? `<span><strong>${formattaEuroTondo(Math.floor(liberi / giorni))}</strong> al giorno</span>` : ''}` : `
           <span><strong>${formattaEuroTondo(-stato.restano)}</strong> oltre il budget di ${formattaEuroTondo(limite)}</span>`}
       </p>
+      ${impegnato ? `<p class="didascalia"><span>${stato.restano >= 0 && liberi < 0
+        ? `Ma <strong>${formattaEuroTondo(impegnato)}</strong> sono già impegnati: ne mancano <strong>${formattaEuroTondo(-liberi)}</strong>`
+        : `${stato.restano >= 0 ? 'Di cui già impegnati' : 'Già impegnati altri'} <strong>${formattaEuroTondo(impegnato)}</strong>, tra scadenze e spese future`}</span></p>` : ''}
     </div>`;
 }
 
