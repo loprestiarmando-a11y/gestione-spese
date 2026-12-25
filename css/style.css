@@ -998,6 +998,12 @@ body.oscurata > main, body.oscurata > .finestra { filter: blur(18px); }
 
 /* ---------- 20. COMPUTER ----------
    Sopra i 900px la barra diventa un menu laterale a sinistra. */
+/* Telefoni molto stretti (es. iPhone SE prima serie) */
+@media (max-width: 350px) {
+  .tabella { font-size: 0.8rem; }
+  .tabella th, .tabella td { padding-inline: 2px; }
+}
+
 @media (min-width: 560px) {
   .griglia-categorie { grid-template-columns: repeat(4, 1fr); }
 }
