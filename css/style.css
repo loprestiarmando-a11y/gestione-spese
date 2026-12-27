@@ -332,6 +332,7 @@ small { color: var(--testo-secondario); font-weight: 400; }
 
 .riga-pulsanti { display: flex; flex-wrap: wrap; gap: 8px; }
 .riga-pulsanti .pulsante { flex: 1; }
+.riga-pulsanti .pulsante.largo { flex-basis: 100%; }
 
 .pulsante-icona {
   display: inline-grid;

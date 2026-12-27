@@ -279,8 +279,8 @@ export async function disegna(contenitore, parametri) {
       <p id="errore-modulo" class="errore" role="alert" hidden></p>
 
       ${spesa ? `
-        ${giaRicorrente ? '' : `<a href="#/ricorrenza?movimento=${spesa.id}" class="pulsante largo scheda-esterna">${icona('ricorrenze')} Rendi ricorrente</a>`}
         <div class="riga-pulsanti esterni">
+          ${giaRicorrente ? '' : `<a href="#/ricorrenza?movimento=${spesa.id}" class="pulsante largo">${icona('ricorrenze')} Rendi ricorrente</a>`}
           <a href="#/nuova?copia=${spesa.id}" class="pulsante">${icona('copia')} Duplica</a>
           <button type="button" id="elimina" class="pulsante pulsante-pericolo">${icona('cestino')} Elimina</button>
         </div>` : ''}
