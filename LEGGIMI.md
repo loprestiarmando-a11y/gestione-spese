@@ -57,6 +57,7 @@ Sul PC, a `localhost`, vedi sempre subito le tue modifiche.
 | Previsione di fine mese, dalle tue spese abituali più le scadenze note | Home |
 | Ripetere con due tocchi i movimenti che inserisci spesso | Home, sotto il riquadro verde |
 | Categorie fuori dal solito (confronto con la media dei 3 mesi prima) | Riepiloghi → Mese |
+| Confronto con l'estratto conto (CSV, Excel, PDF): cosa coincide e cosa manca | Altro → Controlla con la banca |
 | Tema chiaro, scuro o automatico | Altro → Aspetto |
 | Scorciatoie da tastiera sul PC: `N` nuova spesa, `/` cerca | Ovunque |
 | Allegare foto o PDF, e farne leggere i dati | ＋ → "Scontrino o documento" → "✨ Leggi i dati" |
@@ -87,6 +88,7 @@ Sul PC, a `localhost`, vedi sempre subito le tue modifiche.
 | `js/componenti.js` | Pezzi di interfaccia riusati (riga spesa, finestra) |
 | `js/schermate/` | Un file per ogni schermata |
 | `js/servizi/` | La "logica": allegati, backup, blocco, ricorrenze, calendario, grafici, lettura |
+| `js/servizi/estratto-conto.js` | Legge il file della banca e lo confronta. **Qui aggiungi i nomi delle colonne** della tua banca (`COLONNE`) |
 | `js/servizi/bozza.js` | Ritrova il movimento lasciato a metà |
 | `js/servizi/budget.js` | Budget, soldi già impegnati, previsione di fine mese, movimenti frequenti, scostamenti |
 | `test/` | Prove automatiche dei calcoli: `node --test test/calcoli.test.js` (facoltative, serve Node.js) |

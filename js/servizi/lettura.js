@@ -52,7 +52,7 @@ function caricaScript(url) {
 
 /* ---------- PDF ---------- */
 
-async function apriPdf(file) {
+export async function apriPdf(file) {
   await caricaScript(PDFJS);
   window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
   const dati = new Uint8Array(await file.arrayBuffer());

@@ -13,6 +13,9 @@ import {
 import { analizzaTesto } from '../js/servizi/analisi-testo.js';
 import { dopoIlPagamento, primaDelPagamento } from '../js/servizi/ricorrenze.js';
 import { readdirSync, readFileSync } from 'node:fs';
+import {
+  importoBanca, dataBanca, righeDaCsv, movimentiDaTabella, movimentiDaPdf, confronta, descrizioneBreve,
+} from '../js/servizi/estratto-conto.js';
 import { CATEGORIE_INIZIALI } from '../js/dati-iniziali.js';
 
 const spesa = (data, euro, categoriaId = 'altro', extra = {}) => (
@@ -141,4 +144,73 @@ test('lettura di una bolletta', () => {
   assert.equal(r.fornitore, 'Enel');
   assert.equal(r.sottocategoriaId, 'luce');
   assert.equal(r.periodoDal, '2026-11-01');
+});
+
+test('banca: importi e date in vari formati', () => {
+  for (const [t, n] of [['-1.234,56', -123456], ['1,234.56', 123456], ['12,50-', -1250], ['(3,00)', -300], ['+ 8,5 €', 850],
+    ['1.250', 125000], ['-12.5', -1250], [-12.1, -1210], ['', null], ['abc', null], ['EUR 7,00', 700]]) assert.equal(importoBanca(t), n, t);
+  for (const [t, d] of [['05/12/2026', '2026-12-05'], ['5.12.26', '2026-12-05'], ['2026-12-05 10:22:01', '2026-12-05'],
+    ['5 dic 2026', '2026-12-05'], [46361, '2026-12-05'], ['31/02/2026', null], ['ciao', null]]) assert.equal(dataBanca(t), d, t);
+  assert.equal(dataBanca('28/12', '2027-01-15'), '2026-12-28');
+});
+
+test('banca: CSV con colonne diverse', () => {
+  const leggi = (t) => movimentiDaTabella(righeDaCsv(t)).map((m) => [m.data, m.importo, m.descrizione]);
+  assert.deepEqual(leggi('Conto;123\nPeriodo;01/12/2026\n\nData Registrazione;Data valuta;Descrizione;Importo (EUR)\n05/12/2026;03/12/2026;"POS ""COOP""; Roma";-1.012,50\n10/12/2026;10/12/2026;Stipendio;1.950,00\n'),
+    [['2026-12-05', -101250, 'POS "COOP"; Roma'], ['2026-12-10', 195000, 'Stipendio']]);
+  assert.deepEqual(leggi('Data Contabile,Data Valuta,Addebiti (euro),Accrediti (euro),Saldo,Descrizione operazioni\n05/12/26,05/12/26,"12,30",,"900,00",Bar\n06/12/26,06/12/26,,"50,00","950,00",Rimborso'),
+    [['2026-12-05', -1230, 'Bar'], ['2026-12-06', 5000, 'Rimborso']]);
+  assert.deepEqual(leggi('Type,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\nCARD_PAYMENT,2026-12-01 10:00:00,2026-12-03 09:00:00,Netflix,-12.99,0.00,EUR,COMPLETED,87.01'),
+    [['2026-12-01', -1299, 'Netflix']]);
+  // Carta di credito: tutto positivo = spese
+  assert.deepEqual(leggi('Data;Esercente;Importo\n05/12/2026;Zara;49,90'), [['2026-12-05', -4990, 'Zara']]);
+});
+
+test('banca: righe di un PDF', () => {
+  const r = (...p) => p.map(([testo, x, fine]) => ({ testo, x, fine }));
+  const m = movimentiDaPdf([
+    r(['Estratto conto al 31/12/2026', 10, 200]),
+    r(['Data', 10, 30], ['Valuta', 70, 95], ['Descrizione', 130, 180], ['Addebiti', 330, 370], ['Accrediti', 430, 475], ['Saldo', 530, 555]),
+    r(['01/12/2026', 10, 60], ['SALDO INIZIALE', 130, 200], ['1.000,00', 520, 560]),
+    r(['05/12', 10, 35], ['07/12', 70, 95], ['PAGAMENTO POS 12,00 ESSELUNGA', 130, 300], ['84,37', 345, 370], ['915,63', 525, 560]),
+    r(['CARTA *1234 MILANO', 130, 250]),
+    r(['10/12', 10, 35], ['10/12', 70, 95], ['STIPENDIO', 130, 180], ['1.950,00', 435, 475]),
+    r(['Totale', 10, 50], ['84,37', 345, 370]),
+  ]);
+  assert.deepEqual(m.map((x) => [x.data, x.importo]), [['2026-12-05', -8437], ['2026-12-10', 195000]]);
+  assert.match(m[0].descrizione, /ESSELUNGA CARTA \*1234 MILANO/);
+});
+
+test('banca: PDF con importo un rigo sopra o sotto la data, e righe non lette', () => {
+  const r = (testo) => [{ testo, x: 10, fine: 300 }];
+  const nonLette = [];
+  const sopra = movimentiDaPdf([r('Lista movimenti'), r('BAR ROMA -5,00'), r('01/12/2026'), r('01/12/2026 PANE -2,00 €'), r('NEGOZIO -7,00'), r('02/12/2026'), r('03/12/2026 SENZA IMPORTO')], nonLette);
+  assert.deepEqual(sopra.map((m) => [m.data, m.importo, m.descrizione]), [['2026-12-01', -500, 'BAR ROMA'], ['2026-12-01', -200, 'PANE'], ['2026-12-02', -700, 'NEGOZIO']]);
+  assert.deepEqual(nonLette, ['03/12/2026 SENZA IMPORTO']);
+  const sotto = movimentiDaPdf([r('01/12/2026 BAR'), r('ROMA'), r('-5,00'), r('02/12/2026 PANE'), r('-2,00')]);
+  assert.deepEqual(sotto.map((m) => m.importo), [-500, -200]);
+});
+
+test('banca: confronto', () => {
+  const b = (data, euro, descrizione = 'X') => ({ data, importo: Math.round(euro * 100), descrizione });
+  const app = [
+    spesa('2026-12-01', 20), spesa('2026-12-03', 5), spesa('2026-12-10', 48.7),
+    spesa('2026-12-12', 9), spesa('2026-12-13', 7, 'altro', { metodo: 'Contanti' }), spesa('2026-12-05', 1950, 'stipendio', { tipo: 'entrata' }),
+  ];
+  const c = confronta([b('2026-12-04', -20), b('2026-12-03', -5), b('2026-12-04', -5), b('2026-12-10', -47.8), b('2026-12-05', 1950),
+    b('2026-12-06', -100, 'PRELIEVO ATM'), b('2026-12-20', -9), b('2026-12-21', -9)], app);
+  assert.equal(c.trovati.length, 4);
+  assert.deepEqual(c.mancanti.map((x) => [x.data, x.importo]), [['2026-12-04', -500], ['2026-12-21', -900]]);
+  assert.equal(c.simili[0].app.importo, 4870);
+  assert.equal(c.nonSpese[0].motivo, 'Prelievo di contanti');
+  assert.equal(c.soloApp.length, 0); // i contanti non contano
+  // Due spese uguali vicine: si abbinano entrambe, non solo la più vicina
+  assert.equal(confronta([b('2026-12-10', -5), b('2026-12-16', -5)], [spesa('2026-12-09', 5), spesa('2026-12-01', 5)]).trovati.length, 1);
+  assert.equal(confronta([b('2026-12-10', -5), b('2026-12-16', -5)], [spesa('2026-12-09', 5), spesa('2026-12-14', 5)]).trovati.length, 2);
+  // Carta che segna le spese in positivo e i rimborsi in negativo
+  assert.equal(confronta([b('2026-12-01', 20), b('2026-12-03', 5), b('2026-12-07', -3)], app).trovati.length, 2);
+});
+
+test('banca: descrizione accorciata', () => {
+  assert.equal(descrizioneBreve('PAGAMENTO POS CARTA *1234 DEL 05/12/2026 ORE 10:22 BAR ROMA'), 'BAR ROMA');
 });

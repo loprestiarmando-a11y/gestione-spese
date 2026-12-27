@@ -14,6 +14,8 @@ const VOCI = [
     descrizione: 'Quanto vuoi spendere, in tutto e per categoria' },
   { icona: 'ricorrenze', nome: 'Ricorrenze e scadenze', link: '#/ricorrenze',
     descrizione: 'Mutuo, bollette, stipendio… e avvisi nel Calendario' },
+  { icona: 'spunta', nome: 'Controlla con la banca', link: '#/estratto',
+    descrizione: 'Confronta l\'estratto conto e trova le spese che mancano' },
   { icona: 'categorie', nome: 'Categorie', link: '#/categorie',
     descrizione: 'Nomi, icone, colori e sottocategorie' },
   { icona: 'backup', nome: 'Backup ed esportazione', link: '#/backup',

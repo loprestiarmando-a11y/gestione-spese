@@ -7,6 +7,8 @@
    - #/nuova?copia=5         → nuova spesa partendo da una copia della n° 5
    - #/nuova?ricorrenza=3    → registrare il pagamento di una scadenza
    - #/nuova?tipo=entrata    → nuova entrata (o tipo=investimento)
+   - #/nuova?da=estratto&importo=…&data=…  → movimento trovato nell'estratto
+     conto, già compilato; dopo il salvataggio si torna al confronto
 
    TIPO DI MOVIMENTO
    In alto c'è un selettore Spesa / Entrata / Investimento:
@@ -69,7 +71,8 @@ export const sezione = 'nuova';
 
 // Freccia "indietro" in modifica, copia e pagamento di una scadenza
 export function indietro(parametri) {
-  return parametri.id || parametri.copia || parametri.ricorrenza ? '#/home' : null;
+  return parametri.id || parametri.copia || parametri.ricorrenza ? '#/home'
+    : parametri.da === 'estratto' ? '#/estratto' : null;
 }
 
 
@@ -91,6 +94,17 @@ export async function disegna(contenitore, parametri) {
 
   // Valori di partenza del modulo
   let valori = { data: parametri.data || oggi(), metodo: METODO_PREDEFINITO };
+
+  if (parametri.da === 'estratto') {
+    valori = {
+      ...valori,
+      importo: Number(parametri.importo) || null,
+      descrizione: parametri.descrizione,
+      fornitore: parametri.fornitore,
+      categoriaId: categorie.some((c) => c.id === parametri.categoria) ? parametri.categoria : null,
+      sottocategoriaId: parametri.sottocategoria || null,
+    };
+  }
 
   if (spesa) {
     valori = spesa;
@@ -269,7 +283,7 @@ export async function disegna(contenitore, parametri) {
         </div>` : ''}
 
       <div class="barra-salva">
-        ${spesa || ricorrenza ? '' : '<button type="button" class="pulsante" id="salva-ancora">Salva e<br>aggiungi altro</button>'}
+        ${spesa || ricorrenza || parametri.da ? '' : '<button type="button" class="pulsante" id="salva-ancora">Salva e<br>aggiungi altro</button>'}
         <button type="submit" class="pulsante pulsante-principale" id="pulsante-salva"></button>
       </div>
     </form>
@@ -680,7 +694,8 @@ export async function disegna(contenitore, parametri) {
       contenitore.querySelector('#importo').focus();
       return;
     }
-    sostituisciSchermata('#/home');
+    if (parametri.da === 'estratto') tornaIndietro('#/estratto');
+    else sostituisciSchermata('#/home');
   }
 
 

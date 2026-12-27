@@ -48,6 +48,7 @@ const FILE_ESSENZIALI = [
   './js/servizi/bilancio.js',
   './js/servizi/budget.js',
   './js/servizi/aggiornamenti.js',
+  './js/servizi/estratto-conto.js',
   './js/servizi/lettura.js',
   './js/servizi/analisi-testo.js',
   './js/schermate/home.js',
@@ -61,6 +62,7 @@ const FILE_ESSENZIALI = [
   './js/schermate/ricorrenze.js',
   './js/schermate/ricorrenza.js',
   './js/schermate/budget.js',
+  './js/schermate/estratto.js',
 ];
 
 const PREFISSO = 'gestione-spese-app-';         // una cache per ogni versione

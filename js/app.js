@@ -31,6 +31,7 @@ import * as sicurezza from './schermate/sicurezza.js';
 import * as ricorrenze from './schermate/ricorrenze.js';
 import * as ricorrenza from './schermate/ricorrenza.js';
 import * as budget from './schermate/budget.js';
+import * as estratto from './schermate/estratto.js';
 
 // Elenco delle schermate: nome nell'indirizzo → file corrispondente
 const SCHERMATE = {
@@ -45,6 +46,7 @@ const SCHERMATE = {
   ricorrenze,
   ricorrenza,
   budget,
+  estratto,
 };
 
 // Schermata mostrata se l'indirizzo è vuoto o sconosciuto

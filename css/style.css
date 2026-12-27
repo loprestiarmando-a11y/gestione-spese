@@ -560,6 +560,17 @@ html[data-tema="scuro"] .linguette button[aria-pressed="true"] { background: #40
 .nascosta .bollo, .nascosta .testi, .nascosta > .nome { opacity: 0.5; }
 
 
+/* Righe dell'estratto conto: descrizioni lunghe, quindi vanno a capo */
+.elenco-banca { margin: 0; padding: 0; list-style: none; }
+.elenco-banca > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; padding: 9px 0; }
+.elenco-banca > li + li { border-top: 1px solid var(--bordo); }
+.elenco-banca .testi { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.elenco-banca > li > .testi { flex: 1 0 120px; }  /* sui telefoni stretti importo e pulsante vanno sotto */
+.elenco-banca .riga-spesa { flex: 1; min-width: 0; padding: 0; }
+.elenco-banca > li > .testi .titolo { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.elenco-banca .importo { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+
 /* ---------- 8. STORICO ---------- */
 .cerca { position: relative; margin-bottom: 10px; }
 .cerca .ico { position: absolute; top: 15px; left: 14px; color: var(--testo-secondario); }
