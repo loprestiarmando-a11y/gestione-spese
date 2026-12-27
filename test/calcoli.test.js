@@ -14,7 +14,7 @@ import { analizzaTesto } from '../js/servizi/analisi-testo.js';
 import { dopoIlPagamento, primaDelPagamento } from '../js/servizi/ricorrenze.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import {
-  importoBanca, dataBanca, righeDaCsv, movimentiDaTabella, movimentiDaPdf, confronta, descrizioneBreve,
+  importoBanca, dataBanca, righeDaCsv, movimentiDaTabella, movimentiDaPdf, confronta, descrizioneBreve, investimentiPeriodici,
 } from '../js/servizi/estratto-conto.js';
 import { CATEGORIE_INIZIALI } from '../js/dati-iniziali.js';
 
@@ -255,4 +255,16 @@ test('banca: più voci che insieme fanno un movimento', () => {
 
 test('banca: descrizione senza IBAN', () => {
   assert.equal(descrizioneBreve('Bonifico Outgoing transfer for Mario Rossi (IT60X0542811101000000123456)'), 'Bonifico Mario Rossi');
+});
+
+test('banca: investimenti periodici da rendere ricorrenti', () => {
+  const b = (data, euro, nome) => ({ data, importo: -Math.round(euro * 100), descrizione: `Savings plan execution ${nome}` });
+  const c = confronta([b('2026-11-02', 30, 'Mondo'), b('2026-12-02', 30, 'Mondo'), b('2026-12-16', 30, 'Mondo'),
+    b('2026-12-02', 25, 'Oro'), b('2026-12-02', 6.31, 'Resto'), b('2026-12-03', 50, 'Europa'),
+    { data: '2026-12-04', importo: -900, descrizione: 'BAR' }],
+  [spesa('2026-12-03', 50, 'investimenti', { tipo: 'investimento' })]);
+  const piani = investimentiPeriodici(c, [{ importo: 2500, giorno: 1, prossimaScadenza: '2027-01-01' }]);
+  assert.deepEqual(piani.map((p) => [p.nome, p.importo, p.prossima, p.variabile]).sort(), [
+    ['Europa', 5000, '2027-01-03', false], ['Mondo', 3000, '2026-12-02', false],
+    ['Mondo', 3000, '2026-12-16', false], ['Resto', 631, '2026-12-02', true]]);
 });

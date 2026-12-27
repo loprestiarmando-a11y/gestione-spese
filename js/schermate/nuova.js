@@ -106,8 +106,10 @@ export async function disegna(contenitore, parametri) {
     };
   }
 
+  let giaRicorrente = false;
   if (spesa) {
     valori = spesa;
+    giaRicorrente = Boolean(spesa.ricorrenzaId && await leggi('ricorrenze', spesa.ricorrenzaId));
   } else if (parametri.copia) {
     // Duplica: copiamo tutto tranne id, data, allegato e date tecniche
     const originale = await leggi('spese', Number(parametri.copia));
@@ -277,6 +279,7 @@ export async function disegna(contenitore, parametri) {
       <p id="errore-modulo" class="errore" role="alert" hidden></p>
 
       ${spesa ? `
+        ${giaRicorrente ? '' : `<a href="#/ricorrenza?movimento=${spesa.id}" class="pulsante largo scheda-esterna">${icona('ricorrenze')} Rendi ricorrente</a>`}
         <div class="riga-pulsanti esterni">
           <a href="#/nuova?copia=${spesa.id}" class="pulsante">${icona('copia')} Duplica</a>
           <button type="button" id="elimina" class="pulsante pulsante-pericolo">${icona('cestino')} Elimina</button>

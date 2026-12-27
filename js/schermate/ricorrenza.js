@@ -2,7 +2,9 @@
    SCHERMATA: SPESA RICORRENTE (nuova o modifica)
    ----------------------------------------------------------
    - #/ricorrenza        → nuova (con modelli pronti: mutuo, bollo…)
-   - #/ricorrenza?id=3   → modifica / elimina
+   - #/ricorrenza?id=3   → modifica / duplica / elimina
+   - #/ricorrenza?copia=3 → nuova, partendo da una copia della n° 3
+   - #/ricorrenza?movimento=5 → nuova, partendo dal movimento n° 5
    ========================================================== */
 
 import { leggi, salva, elimina } from '../db.js';
@@ -10,11 +12,13 @@ import { caricaCategorie } from '../servizi/categorie.js';
 import { FREQUENZE, MODELLI, creaSpeseAutomatiche } from '../servizi/ricorrenze.js';
 import { METODI_PAGAMENTO, TIPI_MOVIMENTO, tipoDi } from '../dati-iniziali.js';
 import { chiediConferma } from '../componenti.js';
+import { icona } from '../icone.js';
 import {
-  oggi, leggiImporto, centesimiInTesto, proteggi, mostraAvviso,
+  oggi, aggiungiMesi, leggiImporto, centesimiInTesto, proteggi, mostraAvviso,
 } from '../utils.js';
 
 export function titolo(parametri) {
+  if (parametri.copia) return 'Duplica ricorrenza';
   return parametri.id ? 'Modifica ricorrenza' : 'Nuova ricorrenza';
 }
 export const sezione = 'altro';
@@ -27,12 +31,35 @@ const PREAVVISI = [[0, 'Il giorno stesso'], [1, '1 giorno prima'], [3, '3 giorni
 export async function disegna(contenitore, parametri) {
   const categorie = await caricaCategorie();
   const esistente = parametri.id ? await leggi('ricorrenze', Number(parametri.id)) : null;
-  if (parametri.id && !esistente) {
-    contenitore.innerHTML = '<div class="scheda"><p class="vuoto">Ricorrenza non trovata.</p></div>';
+  const originale = parametri.copia ? await leggi('ricorrenze', Number(parametri.copia)) : null;
+  const movimento = parametri.movimento ? await leggi('spese', Number(parametri.movimento)) : null;
+  if ((parametri.id && !esistente) || (parametri.copia && !originale) || (parametri.movimento && !movimento)) {
+    contenitore.innerHTML = `<div class="scheda"><p class="vuoto">${parametri.movimento ? 'Movimento non trovato' : 'Ricorrenza non trovata'}.</p></div>`;
     return;
   }
 
-  const r = esistente || {
+  /** Il movimento è già registrato: la prima scadenza è la prossima da oggi in poi. */
+  const prossimaDopo = (frequenza) => {
+    for (let n = 1; ; n += 1) {
+      const data = aggiungiMesi(movimento.data, frequenza * n);
+      if (data > oggi()) return data;
+    }
+  };
+
+  const r = esistente || (originale && { ...originale, attiva: true }) || (movimento && {
+    nome: movimento.descrizione || movimento.fornitore || categorie.find((c) => c.id === movimento.categoriaId)?.nome || '',
+    tipo: 'automatica',
+    importo: movimento.importo,
+    categoriaId: movimento.categoriaId,
+    sottocategoriaId: movimento.sottocategoriaId,
+    fornitore: movimento.fornitore,
+    metodo: movimento.metodo,
+    frequenza: 1,
+    prossimaScadenza: prossimaDopo(1),
+    giorno: Number(movimento.data.slice(8, 10)),
+    preavviso: 0,
+    attiva: true,
+  }) || {
     tipo: 'promemoria', frequenza: 1, prossimaScadenza: oggi(), preavviso: 3, attiva: true,
   };
 
@@ -45,7 +72,9 @@ export async function disegna(contenitore, parametri) {
   </optgroup>`).join('');
 
   contenitore.innerHTML = `
-    ${esistente ? '' : `
+    ${originale ? `<p class="aiuto">Copia di "${proteggi(originale.nome)}": cambia quello che serve e salva. L'originale resta com'è.</p>` : ''}
+    ${movimento ? '<p class="aiuto">Controlla frequenza e importo, poi salva: l\'app registrerà i prossimi da sola.</p>' : ''}
+    ${esistente || originale || movimento ? '' : `
       <section class="scheda">
         <h2>Parti da un modello</h2>
         <p class="aiuto">Vale anche per le entrate (stipendio) e gli investimenti.</p>
@@ -107,7 +136,11 @@ export async function disegna(contenitore, parametri) {
       </details>
 
       <p class="errore" id="errore-ricorrenza" hidden></p>
-      ${esistente ? '<button type="button" id="elimina" class="pulsante pulsante-pericolo largo">Elimina ricorrenza</button>' : ''}
+      ${esistente ? `
+        <div class="riga-pulsanti esterni">
+          <a href="#/ricorrenza?copia=${esistente.id}" class="pulsante">${icona('copia')} Duplica</a>
+          <button type="button" id="elimina" class="pulsante pulsante-pericolo">${icona('cestino')} Elimina</button>
+        </div>` : ''}
       <div class="barra-salva"><button type="submit" class="pulsante pulsante-principale">Salva</button></div>
     </form>
   `;
@@ -137,6 +170,13 @@ export async function disegna(contenitore, parametri) {
   modulo.querySelectorAll('[name=tipo]').forEach((radio) => radio.addEventListener('change', aggiornaEtichettaImporto));
   aggiornaSottocategorie(r.sottocategoriaId);
   aggiornaEtichettaImporto();
+
+  // Se cambi la frequenza, la scadenza si ricalcola dalla data del movimento
+  if (movimento) {
+    campi.frequenza.addEventListener('change', () => {
+      campi.prossimaScadenza.value = prossimaDopo(Number(campi.frequenza.value));
+    });
+  }
 
   // Modelli pronti
   contenitore.querySelector('.chips')?.addEventListener('click', (evento) => {
@@ -181,7 +221,7 @@ export async function disegna(contenitore, parametri) {
       return undefined;
     }
 
-    await salva('ricorrenze', {
+    const id = await salva('ricorrenze', {
       ...(esistente || {}),
       nome: campi.nome.value.trim(),
       tipo,
@@ -192,14 +232,18 @@ export async function disegna(contenitore, parametri) {
       prossimaScadenza: campi.prossimaScadenza.value,
       // Se la data non è cambiata teniamo il giorno di prima: una scadenza del 31
       // che a febbraio cade il 28 deve poi tornare al 31
-      giorno: esistente?.giorno && campi.prossimaScadenza.value === esistente.prossimaScadenza
-        ? esistente.giorno : Number(campi.prossimaScadenza.value.slice(8, 10)),
+      giorno: r.giorno && (campi.prossimaScadenza.value === r.prossimaScadenza
+        || (movimento && campi.prossimaScadenza.value === prossimaDopo(Number(campi.frequenza.value))))
+        ? r.giorno : Number(campi.prossimaScadenza.value.slice(8, 10)),
       preavviso: Number(campi.preavviso.value),
       fornitore: campi.fornitore.value.trim(),
       metodo: campi.metodo.value,
       fine: campi.fine.value,
       attiva: campi.attiva.checked,
     });
+
+    // Colleghiamo il movimento di partenza, così non propone di farlo due volte
+    if (movimento) await salva('spese', { ...movimento, ricorrenzaId: id });
 
     // Crea subito eventuali spese automatiche già scadute
     const create = await creaSpeseAutomatiche();

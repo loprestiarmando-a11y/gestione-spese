@@ -672,3 +672,42 @@ export function descrizioneBreve(testo) {
     .trim();
   return (breve || testo).slice(0, 60).trim();
 }
+
+/**
+ * Gli acquisti periodici di fondi trovati in banca, pronti per diventare
+ * ricorrenze mensili. Un fondo comprato il 2 e il 16 dà due ricorrenze.
+ * Salta quelli che hanno già una ricorrenza (stesso importo e giorno).
+ * @param {Object} c              risultato di confronta()
+ * @param {Object[]} ricorrenze   quelle attive di investimento già nell'app
+ * @returns {{nome, importo, data, prossima, variabile}[]}
+ *   prossima = la prima scadenza da registrare: la data della banca se il
+ *   movimento manca nell'app, altrimenti il mese dopo.
+ *   variabile = importo con i centesimi, che forse cambia ogni volta
+ */
+export function investimentiPeriodici(c, ricorrenze) {
+  const vicini = (a, b) => Math.min(Math.abs(a - b), 31 - Math.abs(a - b)) <= 4; // il 31 è vicino all'1
+  const libere = [...ricorrenze];
+  const piani = [];
+  const candidati = [
+    ...c.nonSpese.map((b) => ({ b, registrato: false })),
+    ...c.trovati.map(({ banca: b }) => ({ b, registrato: true })),
+  ].filter(({ b }) => b.importo < 0 && motivoDi(b) === INVESTIMENTO)
+    .sort((x, y) => (x.b.data < y.b.data ? 1 : -1)); // prima i più recenti
+  for (const { b, registrato } of candidati) {
+    const nome = descrizioneBreve(b.descrizione);
+    const importo = -b.importo;
+    const giorno = Number(b.data.slice(8, 10));
+    // Lo stesso acquisto di un mese precedente: basta il più recente
+    if (piani.some((p) => p.nome === nome && p.importo === importo && p.data.slice(0, 7) !== b.data.slice(0, 7)
+      && vicini(p.giorno, giorno))) continue;
+    const gia = libere.findIndex((r) => r.importo === importo
+      && vicini(r.giorno || Number(r.prossimaScadenza.slice(8, 10)), giorno));
+    const piano = {
+      nome, importo, giorno, data: b.data, variabile: importo % 100 !== 0,
+      prossima: registrato ? aggiungiMesi(b.data, 1) : b.data,
+    };
+    if (gia >= 0) libere.splice(gia, 1);
+    piani.push({ ...piano, gia: gia >= 0 });
+  }
+  return piani.filter((p) => !p.gia).map(({ gia, ...p }) => p);
+}

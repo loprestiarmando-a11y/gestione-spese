@@ -8,16 +8,26 @@
    L'estratto resta solo in memoria: sparisce chiudendo l'app.
    Il confronto si rifà ogni volta che torni qui, quindi quello
    che hai appena aggiunto passa da solo tra i "coincidono".
+
+   Gli acquisti periodici di fondi (piano di accumulo) si possono
+   registrare e rendere ricorrenti tutti insieme.
    ========================================================== */
 
-import { leggiTutti } from '../db.js';
+import { leggiTutti, salvaInsieme } from '../db.js';
 import { caricaCategorie } from '../servizi/categorie.js';
-import { leggiEstratto, confronta, descrizioneBreve } from '../servizi/estratto-conto.js';
+import {
+  leggiEstratto, confronta, descrizioneBreve, investimentiPeriodici,
+} from '../servizi/estratto-conto.js';
+import { creaSpeseAutomatiche } from '../servizi/ricorrenze.js';
 import { analizzaTesto } from '../servizi/analisi-testo.js';
-import { apriFinestra, bollo, importoConSegno, informa, rigaSpesa } from '../componenti.js';
+import {
+  apriFinestra, apriModulo, bollo, importoConSegno, informa, rigaSpesa,
+} from '../componenti.js';
 import { tipoDi } from '../dati-iniziali.js';
 import { icona } from '../icone.js';
-import { formattaData, formattaDataBreve, formattaEuro, formattaEuroTondo, proteggi } from '../utils.js';
+import {
+  formattaData, formattaDataBreve, formattaEuro, formattaEuroTondo, mostraAvviso, proteggi,
+} from '../utils.js';
 
 export const titolo = 'Controlla con la banca';
 export const sezione = 'altro';
@@ -27,12 +37,22 @@ let estratto = null; // { nome, movimenti, nonLette }
 
 
 export async function disegna(contenitore) {
-  const [app, categorie] = await Promise.all([leggiTutti('spese'), caricaCategorie()]);
+  const [app, categorie, ricorrenze] = await Promise.all([
+    leggiTutti('spese'), caricaCategorie(), leggiTutti('ricorrenze')]);
+  const confronto = estratto && confronta(estratto.movimenti, app);
+  const investimenti = categorie.filter((x) => tipoDi(x) === 'investimento');
+  const giaRicorrenti = ricorrenze.filter((r) => r.attiva && investimenti.some((x) => x.id === r.categoriaId));
+  const piani = confronto && investimenti.length ? investimentiPeriodici(confronto, giaRicorrenti) : [];
   contenitore.innerHTML = `
-    ${estratto ? risultato(confronta(estratto.movimenti, app), app, categorie) : spiegazione()}
+    ${estratto ? risultato(confronto, app, categorie, piani) : spiegazione()}
     <input type="file" id="file-estratto" hidden
            accept=".csv,.txt,.xls,.xlsx,.pdf,text/csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
   `;
+
+  contenitore.querySelector('#rendi-ricorrenti')?.addEventListener('click', async () => {
+    const categoria = investimenti.find((x) => x.id === 'investimenti') || investimenti[0];
+    if (await rendiRicorrenti(piani, categoria, giaRicorrenti.length)) await disegna(contenitore);
+  });
 
   const campo = contenitore.querySelector('#file-estratto');
   contenitore.querySelector('#scegli-estratto').addEventListener('click', () => campo.click());
@@ -61,6 +81,52 @@ export async function disegna(contenitore) {
   });
 }
 
+/** Fa scegliere gli investimenti e crea una ricorrenza mensile per ognuno. */
+async function rendiRicorrenti(piani, categoria, quanteGia) {
+  const scelta = await apriModulo({
+    titolo: 'Investimenti ricorrenti',
+    conferma: 'Crea',
+    corpo: `
+      <p>Quelli scelti si ripetono ogni mese da soli. L'app registra subito anche quelli che mancano, dalla data della banca a oggi.</p>
+      ${quanteGia ? `<p class="nota-info">${icona('attenzione')} <span>Hai già ${quanteGia === 1 ? 'una ricorrenza' : `${quanteGia} ricorrenze`} di investimento.
+        Se comprende questi acquisti in un totale unico, qui li conteresti due volte.</span></p>` : ''}
+      ${piani.map((p, i) => `
+        <label class="campo-check"><input type="checkbox" name="piano-${i}" ${p.variabile ? '' : 'checked'}>
+          <span><strong>${proteggi(p.nome)}</strong><br>${formattaEuro(p.importo)} · il ${p.giorno} del mese${p.variabile ? '<br>Importo non tondo: forse cambia ogni volta' : ''}</span></label>`).join('')}`,
+  });
+  const scelti = scelta ? piani.filter((_, i) => scelta[`piano-${i}`]) : [];
+  if (!scelti.length) return false;
+
+  const prima = new Set((await leggiTutti('ricorrenze')).map((r) => r.id));
+  const sottocategoria = categoria.sottocategorie.find((s) => s.id === 'pac' && !s.nascosta);
+  await salvaInsieme(scelti.map((p) => ['ricorrenze', {
+    nome: p.nome,
+    tipo: 'automatica',
+    importo: p.importo,
+    categoriaId: categoria.id,
+    sottocategoriaId: sottocategoria?.id || null,
+    frequenza: 1,
+    prossimaScadenza: p.prossima,
+    giorno: p.giorno,
+    preavviso: 0,
+    fornitore: '',
+    metodo: 'Addebito in conto',
+    fine: '',
+    attiva: true,
+  }]));
+  const registrati = await creaSpeseAutomatiche();
+  mostraAvviso(`${scelti.length === 1 ? '1 ricorrenza creata' : `${scelti.length} ricorrenze create`}, ${registrati === 1 ? '1 movimento registrato' : `${registrati} movimenti registrati`}`, {
+    azione: 'Annulla',
+    alTocco: async () => {
+      const nuove = (await leggiTutti('ricorrenze')).filter((r) => !prima.has(r.id)).map((r) => r.id);
+      const movimenti = (await leggiTutti('spese')).filter((m) => nuove.includes(m.ricorrenzaId));
+      await salvaInsieme([], [...nuove.map((id) => ['ricorrenze', id]), ...movimenti.map((m) => ['spese', m.id])]);
+      window.dispatchEvent(new Event('dati-cambiati'));
+    },
+  });
+  return true;
+}
+
 function spiegazione() {
   return `
     <section class="scheda">
@@ -74,7 +140,7 @@ function spiegazione() {
     </section>`;
 }
 
-function risultato(c, app, categorie) {
+function risultato(c, app, categorie, piani) {
   const mappa = new Map(categorie.map((x) => [x.id, x]));
   const coincidono = c.trovati.length + c.sommati.length;
   const daControllare = coincidono + c.mancanti.length + c.simili.length;
@@ -138,6 +204,13 @@ function risultato(c, app, categorie) {
         <ul class="elenco-banca">${c.simili.map(({ banca, app: m }) => rigaBanca(banca, `
           <a class="pulsante piccolo" href="#/nuova?id=${m.id}" aria-label="Correggi ${proteggi(m.descrizione || m.fornitore || '')}">Correggi</a>`,
           ` · nell'app: ${proteggi(m.descrizione || m.fornitore || mappa.get(m.categoriaId)?.nome || '')} ${importoConSegno(m)}`)).join('')}</ul>
+      </section>` : ''}
+
+    ${piani.length ? `
+      <section class="scheda">
+        <h2>Investimenti periodici</h2>
+        <p class="aiuto">${piani.length === 1 ? 'Un acquisto' : `${piani.length} acquisti`} di fondi senza una ricorrenza nell'app. Puoi registrarli e ripeterli ogni mese in automatico.</p>
+        <p></p><button type="button" class="pulsante largo" id="rendi-ricorrenti">${icona('ricorrenze')} Rendi ricorrenti</button>
       </section>` : ''}
 
     ${c.nonSpese.length ? sezioneChiusa(`Non sono spese (${c.nonSpese.length})`,
