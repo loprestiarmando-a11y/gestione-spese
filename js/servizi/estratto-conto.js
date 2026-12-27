@@ -36,7 +36,9 @@ const DATA_PREFERITA = /operaz|moviment|transa|started|^dat[ae]$/i;
 const GIORNI_PRIMA = 4;
 const GIORNI_DOPO = 8;
 
+const INVESTIMENTO = 'Investimento';
 const NON_SONO_SPESE = [
+  [/savings plan|piano di accumulo|\bpac\b|(acquisto|sottoscrizione|compravendita) (titoli|fondi|etf|azioni)|buy trade/i, INVESTIMENTO],
   [/preliev|\batm\b|cash withdrawal/i, 'Prelievo di contanti'],
   [/giroconto|girofondo|ricarica (carta|conto|prepagata|postepay)|trasferimento tra conti/i, 'Spostamento tra conti tuoi'],
   [/(addebito|pagamento|saldo|estratto conto) (estratto conto )?carta di credito/i, 'Saldo della carta di credito'],
@@ -174,6 +176,36 @@ export function movimentiDaTabella(righe, nonLette = []) {
 const IMPORTO_PDF = /(?<![\d.,/])[-−+]?\s?(?:\d{1,3}(?:[.']\d{3})+|\d+),\d{2}(?!\d)\s?[-−]?(?![\d%])/g;
 const RIGA_DA_SALTARE = /^\W*(saldo|totale|totali|riporto|a riportare)\b|saldo (iniziale|finale|contabile|precedente|al)\b/i;
 
+/** Vero se due righe sono vicine nella pagina (nelle prove la posizione manca). */
+function vicine(sopra, sotto) {
+  const a = Math.min(...sopra.map((p) => p.y));
+  const b = Math.max(...sotto.map((p) => p.y));
+  return Number.isNaN(a - b) || (a > b && a - b <= (sotto[0].alto || 8) * 1.6);
+}
+
+/**
+ * Alcune banche (es. Trade Republic) vanno a capo dentro la data:
+ *     15 gen
+ *              BAR ROMA     9,99 €
+ *     2026
+ * Riuniamo tutto in una riga sola, colonna per colonna.
+ */
+function riunisciDate(righe) {
+  const giornoMese = new RegExp(`^\\d{1,2} (?:${MESI.join('|')})[a-z]*\\.?$`, 'i');
+  const unite = [];
+  for (let n = 0; n < righe.length; n += 1) {
+    const [prima] = righe[n];
+    const fine = prima && giornoMese.test(prima.testo) ? [n + 1, n + 2, n + 3, n + 4].find((i) => (
+      righe[i] && /^\d{4}$/.test(righe[i][0]?.testo) && Math.abs(righe[i][0].x - prima.x) < 3)) : undefined;
+    if (fine === undefined) { unite.push(righe[n]); continue; }
+    const altri = righe.slice(n, fine + 1).flatMap((r, i, tutte) => (i === 0 || i === tutte.length - 1 ? r.slice(1) : r))
+      .sort((a, b) => (Math.abs(a.x - b.x) < 3 ? 0 : a.x - b.x));
+    unite.push([{ ...prima, testo: `${prima.testo} ${righe[fine][0].testo}` }, ...altri]);
+    n = fine;
+  }
+  return unite;
+}
+
 /**
  * Nelle righe alte la data può stare più in basso o più in alto
  * dell'importo: riuniamo la riga con la data a quella vicina con l'importo.
@@ -185,13 +217,17 @@ function riunisciRighe(righe, testi) {
   const libera = (n) => righe[n] && !conData[n] && conImporto[n] && !usate.has(n);
   const unite = righe.map((pezzi, n) => {
     if (!conData[n] || conImporto[n]) return pezzi;
-    const vicina = [n - 1, n + 1, n + 2].find((i) => libera(i) && !(i === n + 2 && conData[n + 1]));
+    const vicina = [n - 1, n + 1, n + 2].find((i) => libera(i) && !(i === n + 2 && conData[n + 1])
+      && vicine(righe[Math.min(i, n)], righe[Math.max(i, n)]));
     if (vicina === undefined) return pezzi;
     usate.add(vicina);
     return [...pezzi, ...righe[vicina]];
   });
   return unite.filter((_, n) => !usate.has(n));
 }
+
+// Una tabella con queste colonne elenca fondi o azioni, non movimenti del conto
+const COLONNE_TITOLI = /\bunità|\bprezzo|\bisin\b|\bquantità|\bquote\b/i;
 
 const testoRiga = (pezzi) => pezzi.map((p) => p.testo).join(' ').replace(/\s+/g, ' ').trim();
 
@@ -202,7 +238,8 @@ const testoRiga = (pezzi) => pezzi.map((p) => p.testo).join(' ').replace(/\s+/g,
  * @param {string[]} [nonLette]  si riempie con le righe non capite
  */
 export function movimentiDaPdf(originali, nonLette = []) {
-  const righe = riunisciRighe(originali, originali.map(testoRiga));
+  const conDate = riunisciDate(originali);
+  const righe = riunisciRighe(conDate, conDate.map(testoRiga));
   const testi = righe.map(testoRiga);
   const complete = testi.flatMap((t) => t.match(new RegExp(DATA_NUMERI, 'g')) || []).map((d) => dataBanca(d))
     .filter((d) => d && d <= aggiungiMesi(oggi(), 1)).sort();
@@ -210,6 +247,9 @@ export function movimentiDaPdf(originali, nonLette = []) {
 
   let colonne = {};         // posizione di uscite, entrate, importo e saldo
   let dueColonne = false;
+  let versoNoto = false;    // almeno una tabella distingue entrate e uscite
+  let titoli = false;       // siamo in una tabella di fondi o azioni: non sono movimenti del conto
+  let precedente = null;    // l'ultima riga del movimento corrente
   let corrente = null;
   let aggiunte = 0;         // righe di seguito alla descrizione
   const movimenti = [];
@@ -221,25 +261,35 @@ export function movimentiDaPdf(originali, nonLette = []) {
 
     if (!data) {
       // Riga con i nomi delle colonne (ricompare a ogni pagina)
+      // I nomi possono essere su più righe ("IN" / "ENTRATA"): guardiamo anche accanto
       const trovate = {};
-      for (const p of pezzi) {
+      const accanto = COLONNE.data.test(testo) ? [righe[n - 1], righe[n + 1]]
+        .filter((r) => r && r.length <= 3 && !DATA_IN_TESTA.test(testoRiga(r)) && !new RegExp(IMPORTO_PDF.source).test(testoRiga(r))) : [];
+      for (const p of [...pezzi, ...accanto.flat()]) {
         const tipo = ['saldo', 'uscite', 'entrate', 'importo'].find((t) => COLONNE[t].test(p.testo) && p.testo.length < 30);
         if (tipo && !trovate[tipo]) trovate[tipo] = (p.x + p.fine) / 2;
       }
-      if ((trovate.uscite && trovate.entrate) || (trovate.importo && COLONNE.data.test(testo))) {
+      const conNomi = COLONNE.data.test(testo) && pezzi.length >= 3;
+      if (conNomi && COLONNE_TITOLI.test(testo)) {
+        titoli = true;
+        corrente = null;
+      } else if ((trovate.uscite && trovate.entrate) || (trovate.importo && COLONNE.data.test(testo))) {
         colonne = trovate;
         dueColonne = Boolean(trovate.uscite && trovate.entrate);
+        titoli = false;
         corrente = null;
       } else if (RIGA_DA_SALTARE.test(testo)) {
         corrente = null;
-      } else if (corrente && aggiunte < 3 && !new RegExp(IMPORTO_PDF.source).test(testo)) {
+      } else if (corrente && aggiunte < 3 && vicine(precedente, pezzi) && !new RegExp(IMPORTO_PDF.source).test(testo)) {
         corrente.descrizione += ` ${testo}`;
         aggiunte += 1;
+        precedente = pezzi;
       }
       return;
     }
 
     corrente = null;
+    if (titoli) return;
     let resto = testo.slice(inizio[0].length).trim();
     const valuta = resto.match(DATA_IN_TESTA); // spesso c'è una seconda data
     if (valuta && dataBanca(valuta[0], ultima)) resto = resto.slice(valuta[0].length).trim();
@@ -269,13 +319,15 @@ export function movimentiDaPdf(originali, nonLette = []) {
     // Via dalla descrizione l'importo e il saldo, che stanno in fondo alla riga
     for (const { testo: t } of tutti.filter((i) => i === scelto || i.colonna === 'saldo' || !Object.keys(colonne).length).reverse()) {
       const dove = resto.lastIndexOf(t.trim());
-      if (dove >= 0) resto = `${resto.slice(0, dove)} ${resto.slice(dove + t.trim().length)}`;
+      if (dove >= 0) resto = `${resto.slice(0, dove)} ${resto.slice(dove + t.trim().length).replace(/^\s*(€|eur\b)/i, '')}`;
     }
     corrente = movimento(data, valore, resto);
     aggiunte = 0;
+    precedente = pezzi;
+    versoNoto ||= dueColonne;
     movimenti.push(corrente);
   });
-  return dueColonne ? movimenti : sistemaSegni(movimenti);
+  return versoNoto ? movimenti : sistemaSegni(movimenti);
 }
 
 
@@ -463,6 +515,8 @@ export async function leggiEstratto(file, avanzamento = () => {}) {
 
 /* ---------- Confronto ---------- */
 
+const motivoDi = (b) => NON_SONO_SPESE.find(([regola]) => regola.test(b.descrizione))?.[1];
+
 const eUscita = (movimentoApp) => tipoDi(movimentoApp) !== 'entrata'; // anche gli investimenti escono dal conto
 
 /**
@@ -479,6 +533,8 @@ function abbina(banca, app) {
     perImporto.get(chiave).push(m);
   }
   const candidati = new Map(banca.map((b) => [b, (perImporto.get(b.importo) || [])
+    // L'acquisto di un fondo non può essere la pizza con lo stesso importo
+    .filter((m) => motivoDi(b) !== INVESTIMENTO || tipoDi(m) === 'investimento')
     .map((m) => ({ m, giorni: giorniTra(m.data, b.data) })) // positivo = la banca è arrivata dopo
     .filter(({ giorni }) => giorni >= -GIORNI_PRIMA && giorni <= GIORNI_DOPO)
     .sort((x, y) => Math.abs(x.giorni) - Math.abs(y.giorni))]));
@@ -497,13 +553,33 @@ function abbina(banca, app) {
 }
 
 /**
+ * Cerca 2 o 3 voci (di "tante") che sommate danno esattamente "una":
+ * due acquisti segnati nell'app come uno solo, o uno scontrino diviso
+ * in due categorie. Chi paga lo fa in pochi giorni, quindi date vicine.
+ */
+function cercaSomma(obiettivo, tante) {
+  for (let i = 0; i < tante.length; i += 1) {
+    for (let j = i + 1; j < tante.length; j += 1) {
+      const due = tante[i].importo + tante[j].importo;
+      if (due === obiettivo) return [tante[i], tante[j]];
+      for (let k = j + 1; k < tante.length && due < obiettivo; k += 1) {
+        if (due + tante[k].importo === obiettivo) return [tante[i], tante[j], tante[k]];
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Confronta l'estratto con i movimenti dell'app.
  * @returns {{
  *   dal:string, al:string,
  *   trovati:{banca, app}[],
+ *   sommati:{banca:Object[], app:Object[]}[],  una voce da una parte = 2 o 3 dall'altra
  *   simili:{banca, app}[],      stessi giorni, importo quasi uguale: forse un errore
  *   mancanti:Object[],          in banca ma non nell'app
- *   nonSpese:Object[],          prelievi e giroconti, con il "motivo"
+ *   nonSpese:Object[],          prelievi, giroconti e investimenti, con il "motivo"
+ *   investito:{banca:number, app:number},   totali del periodo
  *   soloApp:Object[]            nell'app ma non in banca (contanti esclusi)
  * }}
  */
@@ -524,11 +600,38 @@ export function confronta(estratto, movimentiApp) {
   const usati = new Set(preso.values());
   const liberi = movimentiApp.filter((m) => !preso.has(m) && m.data >= dal && m.data <= al);
 
+  const togli = (elenco, voci) => voci.forEach((v) => {
+    if (elenco.includes(v)) elenco.splice(elenco.indexOf(v), 1);
+  });
+  const sommati = [];
+  const resto = banca.filter((b) => !usati.has(b));
+  const speseBanca = resto.filter((b) => b.importo < 0 && !motivoDi(b)).map((b) => ({ b, data: b.data, importo: -b.importo }));
+  const entro = (a, b) => Math.abs(giorniTra(a, b)) <= 3;
+  // Anche quelle di poco prima del periodo: la banca le registra dopo
+  const sommabili = movimentiApp.filter((m) => !preso.has(m) && tipoDi(m) === 'spesa' && m.data <= al);
+  for (const m of [...sommabili]) {
+    const parti = cercaSomma(m.importo, speseBanca.filter((s) => entro(m.data, s.data)));
+    if (!parti) continue;
+    sommati.push({ banca: parti.map((s) => s.b), app: [m] });
+    togli(speseBanca, parti);
+    togli(resto, parti.map((s) => s.b));
+    togli(liberi, [m]);
+    togli(sommabili, [m]);
+  }
+  for (const s of [...speseBanca]) {
+    const parti = cercaSomma(s.importo, sommabili.filter((m) => entro(m.data, s.data)));
+    if (!parti) continue;
+    sommati.push({ banca: [s.b], app: parti });
+    togli(resto, [s.b]);
+    togli(liberi, parti);
+    togli(sommabili, parti);
+  }
+
   const simili = [];
   const mancanti = [];
   const nonSpese = [];
-  for (const b of banca.filter((x) => !usati.has(x))) {
-    const motivo = NON_SONO_SPESE.find(([regola]) => regola.test(b.descrizione))?.[1];
+  for (const b of resto) {
+    const motivo = motivoDi(b);
     if (motivo) { nonSpese.push({ ...b, motivo }); continue; }
     const scarto = (m) => Math.abs(m.importo - Math.abs(b.importo));
     const app = liberi
@@ -544,9 +647,14 @@ export function confronta(estratto, movimentiApp) {
     dal,
     al,
     trovati: [...preso].map(([app, b]) => ({ banca: b, app })).sort((x, y) => (x.banca.data < y.banca.data ? 1 : -1)),
+    sommati,
     simili,
     mancanti,
     nonSpese,
+    investito: {
+      banca: banca.filter((b) => motivoDi(b) === INVESTIMENTO).reduce((t, b) => t - b.importo, 0),
+      app: movimentiApp.filter((m) => tipoDi(m) === 'investimento' && m.data >= dal && m.data <= al).reduce((t, m) => t + m.importo, 0),
+    },
     soloApp: liberi.filter((m) => m.metodo !== 'Contanti').sort((a, b) => (a.data < b.data ? 1 : -1)),
   };
 }
@@ -554,10 +662,13 @@ export function confronta(estratto, movimentiApp) {
 /** Toglie dalla descrizione della banca la parte uguale per tutti. */
 export function descrizioneBreve(testo) {
   const breve = testo
+    .replace(/\(?\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b\)?/g, ' ')              // IBAN
+    .replace(/\b[A-Z]{2}[A-Z0-9]{9}\d\b|,? *quantity: *[\d.,]*/g, ' ') // codice del fondo e quote
+    .replace(/transazione con carta|commercio savings plan execution|savings plan execution|outgoing transfer for|incoming transfer from/gi, ' ')
     .replace(new RegExp(`${DATA_NUMERI}|\\b\\d{1,2}[:.]\\d{2}(?:[:.]\\d{2})?\\b`, 'g'), ' ')
     .replace(/\b(pagamento|acquisto|operazione|transazione|addebito|contactless|pos|internet|e-?commerce|visa|mastercard|debit|debito|sdd|sepa|core|presso|c\/o|carta|n\.|del|ore|eur|euro)(?=\s|$|[:.,*])/gi, ' ')
     .replace(/[*xX\d]{4,}/g, ' ')
-    .replace(/[\s·:;,*-]+/g, ' ')
+    .replace(/[\s·:;,*€-]+/g, ' ')
     .trim();
   return (breve || testo).slice(0, 60).trim();
 }

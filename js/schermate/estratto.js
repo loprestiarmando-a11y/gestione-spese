@@ -76,8 +76,9 @@ function spiegazione() {
 
 function risultato(c, app, categorie) {
   const mappa = new Map(categorie.map((x) => [x.id, x]));
-  const daControllare = c.trovati.length + c.mancanti.length + c.simili.length;
-  const percentuale = daControllare ? Math.round((c.trovati.length / daControllare) * 100) : 0;
+  const coincidono = c.trovati.length + c.sommati.length;
+  const daControllare = coincidono + c.mancanti.length + c.simili.length;
+  const percentuale = daControllare ? Math.round((coincidono / daControllare) * 100) : 0;
   const totaleUscite = c.mancanti.filter((b) => b.importo < 0).reduce((t, b) => t - b.importo, 0);
 
   const rigaBanca = (b, azione, nota = '') => `
@@ -92,7 +93,7 @@ function risultato(c, app, categorie) {
 
   const aggiungi = (b) => {
     // Categoria e negozio: come l'ultima volta, o dall'elenco dei negozi noti
-    const tipo = b.importo > 0 ? 'entrata' : 'spesa';
+    const tipo = b.importo > 0 ? 'entrata' : b.motivo === 'Investimento' ? 'investimento' : 'spesa';
     const { fornitore, categoriaId, sottocategoriaId } = analizzaTesto(b.descrizione, { categorie, spesePassate: app });
     const adatta = mappa.has(categoriaId) && tipoDi(mappa.get(categoriaId)) === tipo;
     const parametri = new URLSearchParams({
@@ -107,7 +108,7 @@ function risultato(c, app, categorie) {
 
   return `
     <section class="scheda">
-      <h2>${c.trovati.length} su ${daControllare} coincidono</h2>
+      <h2>${coincidono} su ${daControllare} coincidono</h2>
       <div class="barra" role="img" aria-label="Coincide il ${percentuale}%"><div style="width:${percentuale}%"></div></div>
       <p class="sottotitolo">${c.mancanti.length
         ? `${c.mancanti.length === 1 ? 'Ne manca 1' : `Ne mancano ${c.mancanti.length}`} nell'app${totaleUscite ? `, <strong>${formattaEuroTondo(totaleUscite)}</strong> di uscite` : ''}.`
@@ -116,7 +117,7 @@ function risultato(c, app, categorie) {
       <p></p><button type="button" class="pulsante largo" id="scegli-estratto">${icona('documento')} Scegli un altro file</button>
     </section>
 
-    ${c.trovati.length === 0 ? `
+    ${coincidono === 0 ? `
       <p class="nota-info">${icona('attenzione')} <span>Non coincide niente. Controlla che date e importi qui sotto
         siano quelli della banca: forse il file non è stato letto bene. Prova con il CSV o l'Excel.</span></p>` : ''}
 
@@ -139,13 +140,22 @@ function risultato(c, app, categorie) {
           ` · nell'app: ${proteggi(m.descrizione || m.fornitore || mappa.get(m.categoriaId)?.nome || '')} ${importoConSegno(m)}`)).join('')}</ul>
       </section>` : ''}
 
-    ${c.nonSpese.length ? sezioneChiusa(`Forse non sono spese (${c.nonSpese.length})`,
-      'Prelievi e spostamenti tra conti tuoi: di solito non vanno registrati.',
+    ${c.nonSpese.length ? sezioneChiusa(`Non sono spese (${c.nonSpese.length})`,
+      c.investito.banca ? `Investimenti nel periodo: <strong>${formattaEuro(c.investito.banca)}</strong> in banca, <strong>${formattaEuro(c.investito.app)}</strong> nell'app. Prelievi e spostamenti tra conti tuoi di solito non vanno registrati.`
+        : 'Prelievi e spostamenti tra conti tuoi: di solito non vanno registrati.',
       `<ul class="elenco-banca">${c.nonSpese.map((b) => rigaBanca(b, aggiungi(b), ` · ${b.motivo}`)).join('')}</ul>`) : ''}
 
     ${c.soloApp.length ? sezioneChiusa(`Nell'app ma non in banca (${c.soloApp.length})`,
       'Può essere normale: pagati da un altro conto, in contanti, o non ancora addebitati.',
       `<ul class="elenco-spese">${c.soloApp.map((m) => rigaSpesa(m, mappa.get(m.categoriaId))).join('')}</ul>`) : ''}
+
+    ${c.sommati.length ? sezioneChiusa(`Coincidono sommando più voci (${c.sommati.length})`,
+      'Il totale è identico e i giorni sono vicini. Dai un\'occhiata: potrebbe essere un caso.',
+      `<ul class="elenco-banca">${c.sommati.map((s) => `
+        <li><span class="testi">
+          <span class="titolo">${s.app.map((m) => `${proteggi(m.descrizione || m.fornitore || mappa.get(m.categoriaId)?.nome || 'Spesa')} ${importoConSegno(m)}`).join(' + ')}</span>
+          <span class="dettaglio">${formattaDataBreve(s.app[0].data)} · in banca: ${s.banca.map((b) => `${proteggi(descrizioneBreve(b.descrizione))} ${formattaEuro(-b.importo)}`).join(' + ')}</span>
+        </span></li>`).join('')}</ul>`) : ''}
 
     ${c.trovati.length ? sezioneChiusa(`Coincidono (${c.trovati.length})`, '',
       `<ul class="elenco-banca">${c.trovati.map(({ banca, app: m }) => `

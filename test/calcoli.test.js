@@ -214,3 +214,45 @@ test('banca: confronto', () => {
 test('banca: descrizione accorciata', () => {
   assert.equal(descrizioneBreve('PAGAMENTO POS CARTA *1234 DEL 05/12/2026 ORE 10:22 BAR ROMA'), 'BAR ROMA');
 });
+
+test('banca: PDF con date su più righe e tabella dei fondi (tipo Trade Republic)', () => {
+  let y = 700;
+  const riga = (scarto, ...p) => { y -= scarto; return p.map(([testo, x, fine]) => ({ testo, x, fine, y, alto: 7 })); };
+  const m = movimentiDaPdf([
+    riga(0, ['IN', 422, 427]),
+    riga(3, ['DATA', 74, 89], ['TIPO', 99, 112], ['DESCRIZIONE', 146, 181], ['IN USCITA', 448, 474], ['SALDO', 501, 519]),
+    riga(3, ['ENTRATA', 422, 448]),
+    riga(16, ['01 dic', 74, 95]),
+    riga(4, ['Interessi', 99, 128], ['Interest payment', 146, 202], ['37,00 €', 422, 447], ['1.037,00 €', 479, 519]),
+    riga(4, ['2026', 74, 92]),
+    riga(24, ['02 dic', 74, 95], ['Transazione', 99, 139]),
+    riga(4, ['BAR ROMA', 146, 191], ['7,00 € 1.030,00 €', 448, 519]),
+    riga(4, ['2026', 74, 92], ['con carta', 99, 130]),
+    riga(24, ['02 dic', 74, 95], ['Savings plan execution IE00B4L5Y983 Fondo Mondo', 146, 405]),
+    riga(4, ['Commercio', 99, 137], ['40,00 €', 448, 473], ['990,00 €', 479, 519]),
+    riga(4, ['2026', 74, 92], ['UCITS ETF, quantity: 0.306634', 146, 281]),
+    riga(70, ['Banca Prova, Sede centrale', 73, 189]),
+    riga(40, ['DATA', 74, 89], ['TIPO', 140, 152], ['FONDI', 183, 271], ['UNITÀ', 352, 368], ['PREZZO UNITARIO', 392, 439], ['IMPORTO', 494, 518]),
+    riga(16, ['03 dic 2026', 74, 113], ['Vendita', 140, 165], ['47,00', 352, 371], ['1,00 €', 392, 413], ['47,00 €', 493, 518]),
+  ]);
+  assert.deepEqual(m.map((x) => [x.data, x.importo, descrizioneBreve(x.descrizione)]), [
+    ['2026-12-01', 3700, 'Interessi Interest payment'], ['2026-12-02', -700, 'BAR ROMA'], ['2026-12-02', -4000, 'Fondo Mondo UCITS ETF']]);
+  // Il fondo da 40 € non è la cena da 40 €
+  const c = confronta(m, [spesa('2026-12-02', 40), spesa('2026-12-02', 7)]);
+  assert.equal(c.trovati.length, 1);
+  assert.equal(c.nonSpese[0].motivo, 'Investimento');
+  assert.equal(c.investito.banca, 4000);
+});
+
+test('banca: più voci che insieme fanno un movimento', () => {
+  const b = (data, euro) => ({ data, importo: -Math.round(euro * 100), descrizione: 'X' });
+  const c = confronta([b('2026-12-04', 12.5), b('2026-12-04', 8), b('2026-12-10', 30), b('2026-12-20', 99)],
+    [spesa('2026-12-03', 20.5), spesa('2026-12-10', 21), spesa('2026-12-10', 9), spesa('2026-12-15', 1)]);
+  assert.deepEqual(c.sommati.map((s) => [s.banca.length, s.app.length]), [[2, 1], [1, 2]]);
+  assert.equal(c.mancanti.length, 1);
+  assert.equal(c.soloApp.length, 1);
+});
+
+test('banca: descrizione senza IBAN', () => {
+  assert.equal(descrizioneBreve('Bonifico Outgoing transfer for Mario Rossi (IT60X0542811101000000123456)'), 'Bonifico Mario Rossi');
+});
